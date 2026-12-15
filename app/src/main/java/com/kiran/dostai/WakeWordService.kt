@@ -185,7 +185,7 @@ class WakeWordService : Service() {
                         setRequestProperty("Accept", "text/event-stream")
                     }
                     BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                        var line: String?
+                        var line: String? = null
                         while (running && reader.readLine().also { line = it } != null) {
                             val ln = line?.trim() ?: continue
                             if (!ln.startsWith("data:")) continue
