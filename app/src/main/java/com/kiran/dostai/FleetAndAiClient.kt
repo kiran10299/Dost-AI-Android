@@ -9,8 +9,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
+import java.util.Collections
 
 object FleetAndAiClient {
+
+    private val history: MutableList<Pair<String, String>> = Collections.synchronizedList(mutableListOf())
 
     fun deriveFleetTopic(email: String, passphrase: String): String {
         val normEmail = email.trim().lowercase().ifEmpty { "kiran10299@gmail.com" }
@@ -43,26 +46,30 @@ object FleetAndAiClient {
         }
     }
 
+    private fun httpGetText(urlStr: String, timeoutMs: Int = 5000): String? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                setRequestProperty("User-Agent", "DostAI-Android/1.0")
+            }
+            val code = conn.responseCode
+            val txt = if (code in 200..299) {
+                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+            } else null
+            conn.disconnect()
+            txt
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun resolveYoutubeWatchUrl(query: String, fallbackSearchUrl: String): String {
         if (query.isBlank()) return fallbackSearchUrl
-        return try {
-            val qUrl = "https://www.youtube.com/results?search_query=" + URLEncoder.encode(query, "UTF-8")
-            val conn = (URL(qUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4500
-                readTimeout = 4500
-                setRequestProperty("User-Agent", "Mozilla/5.0")
-            }
-            val html = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
-                val buf = CharArray(200000)
-                val n = it.read(buf)
-                if (n > 0) String(buf, 0, n) else ""
-            }
-            conn.disconnect()
-            val m = Regex("\"videoId\"\\s*:\\s*\"([a-zA-Z0-9_-]{11})\"").find(html)
-            if (m != null) "https://www.youtube.com/watch?v=${m.groupValues[1]}" else fallbackSearchUrl
-        } catch (_: Exception) {
-            fallbackSearchUrl
-        }
+        val html = httpGetText("https://www.youtube.com/results?search_query=" + URLEncoder.encode(query, "UTF-8"), 4500)
+            ?: return fallbackSearchUrl
+        val m = Regex("\"videoId\"\\s*:\\s*\"([a-zA-Z0-9_-]{11})\"").find(html)
+        return if (m != null) "https://www.youtube.com/watch?v=${m.groupValues[1]}" else fallbackSearchUrl
     }
 
     fun callSpotifyWorker(prefs: Prefs, action: String, query: String, deviceName: String): String? {
@@ -101,27 +108,211 @@ object FleetAndAiClient {
         }
     }
 
-    fun askAi(prompt: String, prefs: Prefs): String {
+    private fun tryZeroKeyLiveTools(prompt: String): String? {
+        val q = prompt.trim()
+        val ql = q.lowercase()
+
+        // 1. Live Weather ("weather in Bengaluru", "temperature")
+        if (Regex("\\b(weather|temperature|forecast|rain|humidity)\\b").containsMatchIn(ql)) {
+            val cityM = Regex("(?:in|at|for)\\s+([a-zA-Z\\s.-]{2,30})").find(q)
+            val city = cityM?.groupValues?.get(1)?.trim() ?: "Bengaluru"
+            val geoRaw = httpGetText("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(city, "UTF-8")}&count=1&language=en&format=json")
+            if (geoRaw != null) {
+                val loc = JSONObject(geoRaw).optJSONArray("results")?.optJSONObject(0)
+                if (loc != null) {
+                    val lat = loc.optDouble("latitude")
+                    val lon = loc.optDouble("longitude")
+                    val name = loc.optString("name", city)
+                    val fcRaw = httpGetText("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&timezone=auto")
+                    val cur = if (fcRaw != null) JSONObject(fcRaw).optJSONObject("current") else null
+                    if (cur != null) {
+                        return "Weather in $name: ${cur.optDouble("temperature_2m")}°C (feels like ${cur.optDouble("apparent_temperature")}°C), humidity ${cur.optInt("relative_humidity_2m")}%, wind ${cur.optDouble("wind_speed_10m")} km/h."
+                    }
+                }
+            }
+        }
+
+        // 2. Live Currency Conversion ("convert 100 USD to INR")
+        val fxM = Regex("(?:convert\\s+)?(\\d+(?:\\.\\d+)?)?\\s*([a-zA-Z]{3})\\s+(?:to|in)\\s+([a-zA-Z]{3})", RegexOption.IGNORE_CASE).find(q)
+        if (fxM != null && Regex("\\b(convert|usd|inr|eur|gbp|jpy|rate)\\b").containsMatchIn(ql)) {
+            val amt = fxM.groupValues[1].ifBlank { "1" }
+            val from = fxM.groupValues[2].uppercase()
+            val to = fxM.groupValues[3].uppercase()
+            val fxRaw = httpGetText("https://api.frankfurter.app/latest?amount=$amt&from=$from&to=$to")
+            val valOut = if (fxRaw != null) JSONObject(fxRaw).optJSONObject("rates")?.optDouble(to, Double.NaN) else null
+            if (valOut != null && !valOut.isNaN()) {
+                return "$amt $from = %.2f $to".format(valOut)
+            }
+        }
+
+        // 3. Bitcoin / Crypto rates
+        if (Regex("\\b(bitcoin|btc|ethereum|eth|crypto)\\b").containsMatchIn(ql)) {
+            val cg = httpGetText("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd,inr")
+            val btc = if (cg != null) JSONObject(cg).optJSONObject("bitcoin") else null
+            if (btc != null) {
+                return "Bitcoin: $${btc.optLong("usd")} / ₹${btc.optLong("inr")}."
+            }
+        }
+
+        // 4. Dictionary ("define <word>")
+        val defM = Regex("^define\\s+([a-zA-Z-]+)$", RegexOption.IGNORE_CASE).find(q)
+        if (defM != null) {
+            val word = defM.groupValues[1]
+            val dRaw = httpGetText("https://api.dictionaryapi.dev/api/v2/entries/en/${URLEncoder.encode(word, "UTF-8")}")
+            if (dRaw != null) {
+                val meaning = JSONArray(dRaw).optJSONObject(0)
+                    ?.optJSONArray("meanings")?.optJSONObject(0)
+                    ?.optJSONArray("definitions")?.optJSONObject(0)
+                    ?.optString("definition", "")
+                if (!meaning.isNullOrBlank()) return "$word: $meaning"
+            }
+        }
+
+        // 5. Tech News ("tech news", "headlines")
+        if (Regex("\\b(tech news|headlines|hacker news)\\b").containsMatchIn(ql)) {
+            val idsRaw = httpGetText("https://hacker-news.firebaseio.com/v0/topstories.json")
+            if (idsRaw != null) {
+                val arr = JSONArray(idsRaw)
+                val titles = mutableListOf<String>()
+                for (idx in 0 until minOf(3, arr.length())) {
+                    val itemRaw = httpGetText("https://hacker-news.firebaseio.com/v0/item/${arr.getInt(idx)}.json", 3000)
+                    val title = if (itemRaw != null) JSONObject(itemRaw).optString("title", "") else ""
+                    if (title.isNotBlank()) titles.add("${idx + 1}. $title")
+                }
+                if (titles.isNotEmpty()) return "Top Tech Headlines:\n" + titles.joinToString("\n")
+            }
+        }
+
+        return null
+    }
+
+    private fun tryKnowledgeFallback(prompt: String): String? {
+        val cleaned = prompt
+            .replace(Regex("^(?:who is|who was|what is|what are|what was|explain|tell me about|where is)\\s+", RegexOption.IGNORE_CASE), "")
+            .trim('?', '.', '!', ' ')
+        if (cleaned.length < 2) return null
+
+        // 1. DuckDuckGo Instant Answer
+        val ddgRaw = httpGetText("https://api.duckduckgo.com/?q=${URLEncoder.encode(cleaned, "UTF-8")}&format=json&no_html=1&skip_disambig=1")
+        if (ddgRaw != null) {
+            val obj = JSONObject(ddgRaw)
+            val ans = obj.optString("AbstractText", "").ifBlank { obj.optString("Answer", "") }
+            if (ans.isNotBlank()) return ans.take(420)
+        }
+
+        // 2. Wikipedia OpenSearch + Summary
+        val srRaw = httpGetText("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${URLEncoder.encode(cleaned, "UTF-8")}&srlimit=1&format=json")
+        if (srRaw != null) {
+            val title = JSONObject(srRaw).optJSONObject("query")?.optJSONArray("search")?.optJSONObject(0)?.optString("title", "")
+            if (!title.isNullOrBlank()) {
+                val sumRaw = httpGetText("https://en.wikipedia.org/api/rest_v1/page/summary/${URLEncoder.encode(title.replace(" ", "_"), "UTF-8")}")
+                val extract = if (sumRaw != null) JSONObject(sumRaw).optString("extract", "") else ""
+                if (extract.isNotBlank()) return extract.take(420)
+            }
+        }
+        return null
+    }
+
+    private fun recordTurn(user: String, reply: String) {
+        history.add("user" to user.take(400))
+        history.add("assistant" to reply.take(500))
+        while (history.size > 12) history.removeAt(0)
+    }
+
+    fun askSmartAssistant(prompt: String, prefs: Prefs): String {
+        // 1. Always try deterministic live tools first (Weather, Currency, News, Dictionary)
+        tryZeroKeyLiveTools(prompt)?.let { ans ->
+            recordTurn(prompt, ans)
+            return ans
+        }
+
         val key = prefs.apiKey.trim()
         val worker = prefs.workerUrl.trim().trimEnd('/')
-        val sys = "You are Dost.ai OS, Kiran Shivakumar's concise, capable Android personal assistant. Reply in 1-3 short spoken sentences unless code or steps are asked."
+        val sys = "You are Dost.ai OS, Kiran Shivakumar's intelligent personal Android AI assistant (like Google Assistant). Answer naturally, clearly, and concisely in 1-4 spoken sentences unless detailed steps are requested."
 
+        // 2. Configured Groq / OpenRouter / OpenAI Key
         if (key.startsWith("gsk_") || key.startsWith("sk-")) {
-            return try {
-                val isOr = key.startsWith("sk-or-")
-                val ep = if (isOr) "https://openrouter.ai/api/v1/chat/completions"
-                else if (key.startsWith("gsk_")) "https://api.groq.com/openai/v1/chat/completions"
-                else "https://api.openai.com/v1/chat/completions"
-                val mdl = if (isOr) "meta-llama/llama-3.3-70b-instruct:free"
-                else if (key.startsWith("gsk_")) "openai/gpt-oss-120b"
-                else "gpt-4o-mini"
+            val ans = callOpenAiCompat(prompt, key, sys)
+            if (ans != null) {
+                recordTurn(prompt, ans)
+                return ans
+            }
+        }
 
-                val msgs = JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", sys))
-                    .put(JSONObject().put("role", "user").put("content", prompt))
-                val body = JSONObject().put("model", mdl).put("messages", msgs).put("max_completion_tokens", 1024)
-                if (key.startsWith("gsk_")) body.put("reasoning_effort", "low")
+        // 3. Configured Google Gemini Key
+        if (key.startsWith("AIza")) {
+            val ans = callGemini(prompt, key, sys)
+            if (ans != null) {
+                recordTurn(prompt, ans)
+                return ans
+            }
+        }
 
+        // 4. Configured Cloudflare Worker Proxy
+        if (worker.startsWith("http")) {
+            val ans = callWorker(prompt, worker)
+            if (ans != null) {
+                recordTurn(prompt, ans)
+                return ans
+            }
+        }
+
+        // 5. Built-in conversational greetings + Zero-Key DuckDuckGo / Wikipedia Live Knowledge
+        val ql = prompt.lowercase().trim()
+        if (Regex("^(?:hi|hello|hey|good morning|good afternoon|good evening|how are you|who are you)\\b").containsMatchIn(ql)) {
+            return "Hey Kiran! I'm Dost, your personal assistant. Ask me any question, check the weather, set a timer or alarm, or say open Netflix, YouTube, or Spotify!"
+        }
+
+        tryKnowledgeFallback(prompt)?.let { ans ->
+            recordTurn(prompt, ans)
+            return ans
+        }
+
+        return "I couldn't find an instant web summary for that. Add a free Groq (gsk_...) or Gemini (AIza...) key inside the Dost.ai app for full conversational reasoning on any topic!"
+    }
+
+    private fun discoverGroqModel(key: String): String? {
+        return try {
+            val conn = (URL("https://api.groq.com/openai/v1/models").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("Authorization", "Bearer $key")
+            }
+            val raw = if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else null
+            conn.disconnect()
+            if (raw == null) return null
+            val data = JSONObject(raw).optJSONArray("data") ?: return null
+            val ids = (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id") }
+                .filter { id -> !Regex("whisper|tts|guard|embed|audio|moderation", RegexOption.IGNORE_CASE).containsMatchIn(id) }
+            val pref = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3", "llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+            pref.firstOrNull { p -> ids.any { it == p || it.startsWith(p) } }?.let { p ->
+                ids.first { it == p || it.startsWith(p) }
+            } ?: ids.firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun callOpenAiCompat(prompt: String, key: String, sys: String): String? {
+        return try {
+            val isOr = key.startsWith("sk-or-")
+            val isGroq = key.startsWith("gsk_")
+            val ep = if (isOr) "https://openrouter.ai/api/v1/chat/completions"
+            else if (isGroq) "https://api.groq.com/openai/v1/chat/completions"
+            else "https://api.openai.com/v1/chat/completions"
+
+            var mdl = if (isOr) "meta-llama/llama-3.3-70b-instruct:free"
+            else if (isGroq) "openai/gpt-oss-120b"
+            else "gpt-4o-mini"
+
+            fun post(modelId: String): Pair<Int, String> {
+                val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", sys))
+                history.takeLast(8).forEach { (r, c) -> msgs.put(JSONObject().put("role", r).put("content", c)) }
+                msgs.put(JSONObject().put("role", "user").put("content", prompt))
+                val body = JSONObject().put("model", modelId).put("messages", msgs).put("max_completion_tokens", 1024)
+                if (isGroq && Regex("gpt-oss|qwen", RegexOption.IGNORE_CASE).containsMatchIn(modelId)) {
+                    body.put("reasoning_effort", "low")
+                }
                 val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     doOutput = true
@@ -131,59 +322,81 @@ object FleetAndAiClient {
                     setRequestProperty("Authorization", "Bearer $key")
                 }
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val text = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val txt = stream?.bufferedReader()?.readText() ?: ""
                 conn.disconnect()
-                val msg = JSONObject(text).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-                val ans = msg?.optString("content", "")?.ifBlank { msg.optString("reasoning", "") } ?: ""
-                ans.ifBlank { "No answer returned." }
-            } catch (e: Exception) {
-                "AI request failed: ${e.message}"
+                return code to txt
             }
-        }
 
-        if (key.startsWith("AIza")) {
-            return try {
-                val ep = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${URLEncoder.encode(key, "UTF-8")}"
-                val body = JSONObject().apply {
-                    put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
-                    put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            var (code, text) = post(mdl)
+            if (code !in 200..299 && isGroq) {
+                discoverGroqModel(key)?.let { live ->
+                    mdl = live
+                    val retry = post(mdl)
+                    code = retry.first
+                    text = retry.second
                 }
-                val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val text = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
-                conn.disconnect()
-                val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                parts?.optJSONObject(0)?.optString("text", "")?.ifBlank { "No Gemini response." } ?: "No Gemini response."
-            } catch (e: Exception) {
-                "Gemini failed: ${e.message}"
             }
+            if (code !in 200..299) return null
+            val msg = JSONObject(text).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+            msg?.optString("content", "")?.ifBlank { msg.optString("reasoning", "") }?.trim()?.ifBlank { null }
+        } catch (_: Exception) {
+            null
         }
+    }
 
-        if (worker.startsWith("http")) {
-            return try {
-                val conn = (URL(worker).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("Content-Type", "application/json")
-                }
-                val body = JSONObject().put("message", prompt)
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-                val text = (if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
-                conn.disconnect()
-                JSONObject(text).optString("reply_markdown", text).ifBlank { "No response." }
-            } catch (e: Exception) {
-                "Worker error: ${e.message}"
+    private fun callGemini(prompt: String, key: String, sys: String): String? {
+        return try {
+            val ep = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${URLEncoder.encode(key, "UTF-8")}"
+            val contents = JSONArray()
+            history.takeLast(8).forEach { (r, c) ->
+                contents.put(JSONObject().put("role", if (r == "assistant") "model" else "user").put("parts", JSONArray().put(JSONObject().put("text", c))))
             }
+            contents.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt))))
+            val body = JSONObject().apply {
+                put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+                put("contents", contents)
+            }
+            val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 15000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            conn.disconnect()
+            if (code !in 200..299) return null
+            val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            parts?.optJSONObject(0)?.optString("text", "")?.trim()?.ifBlank { null }
+        } catch (_: Exception) {
+            null
         }
+    }
 
-        return "Add your Groq, Gemini, or Cloudflare Worker URL inside the Dost.ai app settings for full AI answers — app & device commands work right now!"
+    private fun callWorker(prompt: String, worker: String): String? {
+        return try {
+            val conn = (URL(worker).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 15000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val body = JSONObject().put("message", prompt)
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            conn.disconnect()
+            if (code !in 200..299) return null
+            JSONObject(text).optString("reply_markdown", text).trim().ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
     }
 }

@@ -112,9 +112,10 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(PowerManager::class.java)
         val battOk = pm.isIgnoringBatteryOptimizations(packageName)
         tvWakeStatus.text = buildString {
-            append(if (prefs.wakeEnabled) "🎙️ Always-On \"Hey Dost\": ACTIVE\n" else "🎙️ Always-On \"Hey Dost\": OFF\n")
+            append(if (prefs.wakeEnabled) "🎙️ Always-On \"Hey Dost\": ACTIVE (silent restart)\n" else "🎙️ Always-On \"Hey Dost\": OFF (Use Power-Hold / Assist gesture!)\n")
             append("Overlay Permission: ${if (overlayOk) "GRANTED" else "Needed"}\n")
-            append("Battery Unrestricted: ${if (battOk) "YES" else "Needed"}")
+            append("Battery Unrestricted: ${if (battOk) "YES" else "Needed"}\n")
+            append("Tip: Setting Dost.ai as Default Assistant pops it up silently with zero battery drain.")
         }
         btnToggleWake.text = if (prefs.wakeEnabled) "⏹ Stop Always-On \"Hey Dost\" Listener" else "▶ Start Always-On \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {

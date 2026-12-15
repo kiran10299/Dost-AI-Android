@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -25,14 +26,17 @@ class AssistActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private lateinit var tvHeader: TextView
+    private lateinit var pbVoice: ProgressBar
     private lateinit var etCommand: EditText
     private lateinit var tvReply: TextView
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var busyRetried = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WakeWordService.pauseForAssist()
         @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
@@ -42,6 +46,7 @@ class AssistActivity : AppCompatActivity() {
 
         prefs = Prefs(this)
         tvHeader = findViewById(R.id.tvAssistHeader)
+        pbVoice = findViewById(R.id.pbVoiceLevel)
         etCommand = findViewById(R.id.etAssistCommand)
         tvReply = findViewById(R.id.tvAssistReply)
 
@@ -53,7 +58,11 @@ class AssistActivity : AppCompatActivity() {
 
         findViewById<FrameLayout>(R.id.assistBackdrop).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnAssistClose).setOnClickListener { finish() }
-        findViewById<Button>(R.id.btnAssistMic).setOnClickListener { startVoiceCapture() }
+        findViewById<Button>(R.id.btnAssistMic).setOnClickListener {
+            busyRetried = false
+            WakeWordService.pauseForAssist()
+            mainHandler.postDelayed({ startVoiceCapture() }, 200L)
+        }
         findViewById<Button>(R.id.btnAssistRun).setOnClickListener {
             runCommand(etCommand.text.toString())
         }
@@ -70,53 +79,87 @@ class AssistActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        WakeWordService.pauseForAssist()
         handleIncomingIntent(intent)
     }
 
     private fun handleIncomingIntent(inIntent: Intent?) {
+        busyRetried = false
         val spoken = inIntent?.getStringExtra("spoken_cmd")?.trim().orEmpty()
         if (spoken.isNotEmpty()) {
             etCommand.setText(spoken)
             runCommand(spoken)
         } else {
-            startVoiceCapture()
+            tvHeader.text = "⚡ PREPARING MIC..."
+            mainHandler.postDelayed({ startVoiceCapture() }, 260L)
         }
     }
 
     private fun startVoiceCapture() {
+        if (isFinishing || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             tvHeader.text = "⚠️ GRANT MIC PERMISSION IN DOST.AI APP"
             return
         }
-        speechRecognizer?.destroy()
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    tvHeader.text = "⚡ HEY DOST — LISTENING..."
+                    tvHeader.text = "⚡ HEY DOST — SPEAK NOW"
+                    pbVoice.progress = 15
                 }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+
+                override fun onBeginningOfSpeech() {
+                    tvHeader.text = "🎙️ LISTENING..."
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    val lvl = ((rmsdB + 2f) * 8f).toInt().coerceIn(5, 100)
+                    pbVoice.progress = lvl
+                }
+
                 override fun onBufferReceived(buffer: ByteArray?) {}
+
                 override fun onEndOfSpeech() {
-                    tvHeader.text = "⚙️ PROCESSING..."
+                    pbVoice.progress = 0
+                    tvHeader.text = "⚙️ THINKING..."
                 }
+
                 override fun onError(error: Int) {
-                    tvHeader.text = "⚡ TAP LISTEN OR TYPE COMMAND"
+                    pbVoice.progress = 0
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetried) {
+                        busyRetried = true
+                        WakeWordService.pauseForAssist()
+                        mainHandler.postDelayed({ startVoiceCapture() }, 400L)
+                        return
+                    }
+                    tvHeader.text = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH -> "⚡ DIDN'T CATCH THAT — TAP LISTEN"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "⚡ NO SPEECH HEARD — TAP LISTEN"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "⚠️ NETWORK NEEDED FOR SPEECH"
+                        else -> "⚡ TAP LISTEN OR TYPE BELOW"
+                    }
                 }
+
                 override fun onResults(results: Bundle?) {
+                    pbVoice.progress = 0
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = matches?.firstOrNull()?.trim().orEmpty()
                     if (text.isNotEmpty()) {
                         etCommand.setText(text)
                         runCommand(text)
                     } else {
-                        tvHeader.text = "⚡ DIDN'T CATCH THAT — TRY AGAIN"
+                        tvHeader.text = "⚡ TAP LISTEN OR TYPE BELOW"
                     }
                 }
+
                 override fun onPartialResults(partialResults: Bundle?) {
                     val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!p.isNullOrBlank()) etCommand.setText(p)
                 }
+
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
@@ -125,8 +168,14 @@ class AssistActivity : AppCompatActivity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2600L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
         }
-        speechRecognizer?.startListening(recIntent)
+        try {
+            speechRecognizer?.startListening(recIntent)
+        } catch (_: Exception) {
+            tvHeader.text = "⚡ TAP LISTEN OR TYPE BELOW"
+        }
     }
 
     private fun runCommand(rawCmd: String) {
@@ -141,26 +190,33 @@ class AssistActivity : AppCompatActivity() {
                 mainHandler.post {
                     tvHeader.text = "✅ DONE"
                     tvReply.text = route.message
+                    if (route.speakReply) {
+                        tts?.speak(route.message.take(260), TextToSpeech.QUEUE_FLUSH, null, "dost_tool")
+                    }
                     if (route.launchedLocally) {
-                        mainHandler.postDelayed({ finish() }, 900)
+                        mainHandler.postDelayed({ finish() }, 900L)
                     }
                 }
                 return@thread
             }
 
-            val aiReply = FleetAndAiClient.askAi(cmd, prefs)
+            val aiReply = FleetAndAiClient.askSmartAssistant(cmd, prefs)
             mainHandler.post {
-                tvHeader.text = "💬 DOST.AI RESPONSE"
+                tvHeader.text = "💬 DOST.AI ASSISTANT"
                 tvReply.text = aiReply
-                tts?.speak(aiReply.take(280), TextToSpeech.QUEUE_FLUSH, null, "dost_reply")
+                tts?.speak(aiReply.take(320), TextToSpeech.QUEUE_FLUSH, null, "dost_reply")
             }
         }
     }
 
     override fun onDestroy() {
-        speechRecognizer?.destroy()
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
         tts?.stop()
         tts?.shutdown()
+        WakeWordService.resumeAfterAssist()
         super.onDestroy()
     }
 }
