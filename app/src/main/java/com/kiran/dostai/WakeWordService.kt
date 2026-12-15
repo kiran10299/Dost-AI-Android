@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -30,19 +31,29 @@ class WakeWordService : Service() {
 
     companion object {
         const val CHANNEL_ID = "dost_wake_channel"
+        const val POPUP_CHANNEL_ID = "dost_popup_channel"
         const val NOTIF_ID = 1029
+        const val POPUP_NOTIF_ID = 1030
         const val ACTION_STOP = "com.kiran.dostai.STOP_WAKE"
-        const val ACTION_PAUSE_FOR_ASSIST = "com.kiran.dostai.PAUSE_FOR_ASSIST"
-        const val ACTION_RESUME_AFTER_ASSIST = "com.kiran.dostai.RESUME_AFTER_ASSIST"
 
         @Volatile
         var isAssistActive: Boolean = false
 
         @Volatile
+        var isRunning: Boolean = false
+
+        @Volatile
+        var lastHeardText: String = ""
+
+        @Volatile
         var instance: WakeWordService? = null
 
-        private val WAKE_RE = Regex(
-            "(?:^|\\b)(?:(?:hey|hi|ok|okay|hello|yo)\\s+)?(?:dost|dosth|dust|dose|toast)\\b[\\s,.:!?-]*(.*)$",
+        private val PREFIXED_WAKE_RE = Regex(
+            "(?:^|\\b)(?:hey|hi|ok|okay|hello|yo|a)\\s+(?:dost|dosth|dos|das|dust|dose|toast|ghost|those|host|post)[\\s,.:!?-]*(.*)$",
+            RegexOption.IGNORE_CASE
+        )
+        private val DIRECT_WAKE_RE = Regex(
+            "(?:^|\\b)(?:dost|dosth)[\\s,.:!?-]*(.*)$",
             RegexOption.IGNORE_CASE
         )
 
@@ -64,19 +75,21 @@ class WakeWordService : Service() {
     private var lastWakeAt = 0L
     private var mutedNotifByUs = false
     private var mutedSysByUs = false
+    private var pendingTrailingTrigger: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
-        createChannel()
+        createChannels()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             Prefs(this).wakeEnabled = false
             running = false
+            isRunning = false
             stopListeningCleanly()
             destroyRecognizer()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -84,7 +97,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
 
-        val notif = buildNotification()
+        val notif = buildNotification("Listening silently for \"Hey Dost\"...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
@@ -93,20 +106,28 @@ class WakeWordService : Service() {
 
         if (!running) {
             running = true
+            isRunning = true
             mainHandler.post { startSpeechLoop() }
             startFleetSseListener()
         }
         return START_STICKY
     }
 
-    private fun createChannel() {
+    private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "Dost.ai Voice & Fleet", NotificationManager.IMPORTANCE_LOW)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Dost.ai Background Listener", NotificationManager.IMPORTANCE_LOW)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(POPUP_CHANNEL_ID, "Dost.ai Wakeup Overlay", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                }
+            )
         }
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(statusText: String): Notification {
         val openPi = PendingIntent.getActivity(
             this, 0, Intent(this, AssistActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -116,13 +137,22 @@ class WakeWordService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Dost.ai is ready")
-            .setContentText("Say \"Hey Dost\" anytime or tap to open popup")
+            .setContentTitle("Dost.ai Listening")
+            .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_dost_launcher)
             .setContentIntent(openPi)
             .addAction(0, "Stop", stopPi)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setOngoing(true)
             .build()
+    }
+
+    private fun updateNotifText(text: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.notify(NOTIF_ID, buildNotification(text))
+        } catch (_: Exception) {}
     }
 
     private fun muteSpeechBeepsTemporarily() {
@@ -159,13 +189,15 @@ class WakeWordService : Service() {
     private fun playWakeChime() {
         restoreSpeechBeeps()
         try {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 140)
-            mainHandler.postDelayed({ tg.release() }, 220)
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 160)
+            mainHandler.postDelayed({ tg.release() }, 250)
         } catch (_: Exception) {}
     }
 
     private fun stopListeningCleanly() {
+        pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
+        pendingTrailingTrigger = null
         mainHandler.removeCallbacksAndMessages("restart_tok")
         mainHandler.post {
             try {
@@ -193,6 +225,23 @@ class WakeWordService : Service() {
         }, "restart_tok", SystemClock.uptimeMillis() + delayMs)
     }
 
+    private fun matchWakeCandidate(candidates: ArrayList<String>?): String? {
+        if (candidates.isNullOrEmpty()) return null
+        val customWord = Prefs(this).customWakeWord.trim().lowercase()
+        val customRx = if (customWord.length >= 3 && customWord != "dost") {
+            Regex("(?:^|\\b)(?:(?:hey|hi|ok|okay|hello)\\s+)?${Regex.escape(customWord)}\\b[\\s,.:!?-]*(.*)$", RegexOption.IGNORE_CASE)
+        } else null
+
+        for (raw in candidates) {
+            val s = raw.trim()
+            if (s.isEmpty()) continue
+            PREFIXED_WAKE_RE.find(s)?.let { return it.groupValues[1].trim() }
+            DIRECT_WAKE_RE.find(s)?.let { return it.groupValues[1].trim() }
+            customRx?.find(s)?.let { return it.groupValues[1].trim() }
+        }
+        return null
+    }
+
     private fun ensureRecognizer(): SpeechRecognizer {
         val existing = recognizer
         if (existing != null) return existing
@@ -214,33 +263,54 @@ class WakeWordService : Service() {
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                         SpeechRecognizer.ERROR_AUDIO -> {
                             destroyRecognizer()
-                            2600L
+                            1800L
                         }
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 1400L
-                        else -> 2200L
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 600L
+                        else -> 1200L
                     }
                     scheduleRestart(backoff)
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (isAssistActive) return
-                    val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: return
-                    val m = WAKE_RE.find(txt)
-                    if (m != null && m.groupValues[1].trim().isEmpty()) {
+                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
+                    val first = list.firstOrNull()?.trim().orEmpty()
+                    if (first.isNotEmpty()) {
+                        lastHeardText = first
+                        updateNotifText("Heard: \"$first\"")
+                    }
+                    val trailing = matchWakeCandidate(list) ?: return
+                    if (trailing.isEmpty()) {
+                        pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
+                        pendingTrailingTrigger = null
                         triggerPopup("")
+                    } else {
+                        pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
+                        val r = Runnable {
+                            if (!isAssistActive) triggerPopup(trailing)
+                        }
+                        pendingTrailingTrigger = r
+                        mainHandler.postDelayed(r, 850L)
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
                     restoreSpeechBeeps()
                     if (isAssistActive) return
-                    val txt = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                    val m = WAKE_RE.find(txt)
-                    if (m != null) {
-                        triggerPopup(m.groupValues[1].trim())
+                    pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
+                    pendingTrailingTrigger = null
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val first = list?.firstOrNull()?.trim().orEmpty()
+                    if (first.isNotEmpty()) {
+                        lastHeardText = first
+                        updateNotifText("Heard: \"$first\"")
+                    }
+                    val trailing = matchWakeCandidate(list)
+                    if (trailing != null) {
+                        triggerPopup(trailing)
                     } else {
-                        scheduleRestart(1200L)
+                        scheduleRestart(450L)
                     }
                 }
 
@@ -259,31 +329,54 @@ class WakeWordService : Service() {
             val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 12000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 12000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 8000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
             }
             sr.startListening(i)
         } catch (_: Exception) {
             restoreSpeechBeeps()
             destroyRecognizer()
-            scheduleRestart(2500L)
+            scheduleRestart(1500L)
         }
     }
 
     private fun triggerPopup(trailingCmd: String) {
         val now = System.currentTimeMillis()
-        if (now - lastWakeAt < 2500L && trailingCmd.isEmpty()) return
+        if (now - lastWakeAt < 2000L && trailingCmd.isEmpty()) return
         lastWakeAt = now
         isAssistActive = true
         stopListeningCleanly()
         playWakeChime()
+
         val intent = Intent(this, AssistActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (trailingCmd.isNotEmpty()) putExtra("spoken_cmd", trailingCmd)
         }
-        startActivity(intent)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {}
+
+        // Also fire high-priority full-screen fallback if overlay permission isn't active on strict Android 14+ ROMs
+        if (!Settings.canDrawOverlays(this)) {
+            try {
+                val fsPi = PendingIntent.getActivity(
+                    this, 2, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                val popupNotif = NotificationCompat.Builder(this, POPUP_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_dost_launcher)
+                    .setContentTitle("⚡ Hey Dost Activated")
+                    .setContentText(if (trailingCmd.isNotEmpty()) trailingCmd else "Tap to speak your command")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setFullScreenIntent(fsPi, true)
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(4000L)
+                    .build()
+                getSystemService(NotificationManager::class.java)?.notify(POPUP_NOTIF_ID, popupNotif)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun startFleetSseListener() {
@@ -348,6 +441,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         instance = null
         isAssistActive = false
+        isRunning = false
         running = false
         mainHandler.removeCallbacksAndMessages(null)
         restoreSpeechBeeps()

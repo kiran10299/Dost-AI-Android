@@ -24,4 +24,8 @@ class Prefs(context: Context) {
     var wakeEnabled: Boolean
         get() = sp.getBoolean("wake_enabled", false)
         set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
+
+    var customWakeWord: String
+        get() = sp.getString("custom_wake_word", "dost") ?: "dost"
+        set(v) = sp.edit().putString("custom_wake_word", v.trim().lowercase().ifEmpty { "dost" }).apply()
 }

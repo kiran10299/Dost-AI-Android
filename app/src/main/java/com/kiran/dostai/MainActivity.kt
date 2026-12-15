@@ -22,6 +22,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvWakeStatus: TextView
     private lateinit var btnToggleWake: Button
     private lateinit var tvTopicInfo: TextView
+    private var pendingPermAction: Int = 0
+
+    companion object {
+        private const val PERM_ACTION_START_WAKE = 1
+        private const val PERM_ACTION_TEST_POPUP = 2
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,20 +44,19 @@ class MainActivity : AppCompatActivity() {
         val etWorker = findViewById<EditText>(R.id.etWorkerUrl).apply { setText(prefs.workerUrl) }
 
         btnToggleWake.setOnClickListener {
-            if (prefs.wakeEnabled) {
+            if (prefs.wakeEnabled || WakeWordService.isRunning) {
                 prefs.wakeEnabled = false
                 startService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_STOP))
+                refreshStatus()
             } else {
-                if (ensureMicAndNotifPermissions()) {
-                    prefs.wakeEnabled = true
-                    ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+                if (ensureMicAndNotifPermissions(PERM_ACTION_START_WAKE)) {
+                    startWakeServiceNow()
                 }
             }
-            refreshStatus()
         }
 
         findViewById<Button>(R.id.btnLaunchPopup).setOnClickListener {
-            if (ensureMicAndNotifPermissions()) {
+            if (ensureMicAndNotifPermissions(PERM_ACTION_TEST_POPUP)) {
                 startActivity(Intent(this, AssistActivity::class.java))
             }
         }
@@ -91,7 +96,14 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
     }
 
-    private fun ensureMicAndNotifPermissions(): Boolean {
+    private fun startWakeServiceNow() {
+        prefs.wakeEnabled = true
+        ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+        refreshStatus()
+        Toast.makeText(this, "Always-On \"Hey Dost\" started! Say \"Hey Dost\" anytime.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun ensureMicAndNotifPermissions(actionCode: Int): Boolean {
         val need = mutableListOf<String>()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             need.add(Manifest.permission.RECORD_AUDIO)
@@ -101,23 +113,42 @@ class MainActivity : AppCompatActivity() {
             need.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (need.isNotEmpty()) {
+            pendingPermAction = actionCode
             ActivityCompat.requestPermissions(this, need.toTypedArray(), 101)
             return false
         }
         return true
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (!micOk) {
+                Toast.makeText(this, "Microphone permission is required for \"Hey Dost\".", Toast.LENGTH_LONG).show()
+                return
+            }
+            when (pendingPermAction) {
+                PERM_ACTION_START_WAKE -> startWakeServiceNow()
+                PERM_ACTION_TEST_POPUP -> startActivity(Intent(this, AssistActivity::class.java))
+            }
+            pendingPermAction = 0
+        }
+    }
+
     private fun refreshStatus() {
         val overlayOk = Settings.canDrawOverlays(this)
         val pm = getSystemService(PowerManager::class.java)
         val battOk = pm.isIgnoringBatteryOptimizations(packageName)
+        val active = WakeWordService.isRunning || prefs.wakeEnabled
+        val heard = WakeWordService.lastHeardText
         tvWakeStatus.text = buildString {
-            append(if (prefs.wakeEnabled) "🎙️ Always-On \"Hey Dost\": ACTIVE (silent restart)\n" else "🎙️ Always-On \"Hey Dost\": OFF (Use Power-Hold / Assist gesture!)\n")
-            append("Overlay Permission: ${if (overlayOk) "GRANTED" else "Needed"}\n")
-            append("Battery Unrestricted: ${if (battOk) "YES" else "Needed"}\n")
-            append("Tip: Setting Dost.ai as Default Assistant pops it up silently with zero battery drain.")
+            append(if (active) "🎙️ Always-On \"Hey Dost\": ACTIVE\n" else "🎙️ Always-On \"Hey Dost\": OFF\n")
+            if (heard.isNotBlank()) append("Last heard: \"$heard\"\n")
+            append("Overlay Permission: ${if (overlayOk) "GRANTED (required for popup!)" else "MISSING — Tap #2 below!"}\n")
+            append("Battery Unrestricted: ${if (battOk) "YES" else "Needed (#3 below)"}")
         }
-        btnToggleWake.text = if (prefs.wakeEnabled) "⏹ Stop Always-On \"Hey Dost\" Listener" else "▶ Start Always-On \"Hey Dost\" Listener"
+        btnToggleWake.text = if (active) "⏹ Stop Always-On \"Hey Dost\" Listener" else "▶ Start Always-On \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {
             "Linked Fleet Channel: ${FleetAndAiClient.deriveFleetTopic(prefs.email, prefs.passphrase)}"
         } else {
