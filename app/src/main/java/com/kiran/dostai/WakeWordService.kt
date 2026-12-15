@@ -5,9 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -83,6 +87,33 @@ class WakeWordService : Service() {
     private var mutedMusicByUs = false
     private var pendingTrailingTrigger: Runnable? = null
 
+    private val powerStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!running) return
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    pausedForCallOrScreen = true
+                    mainHandler.removeCallbacks(watchdogRunnable)
+                    stopListeningCleanly()
+                    destroyRecognizer()
+                    updateNotifText("Power-Save Idle (Screen Off · 0% Mic)")
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    mainHandler.removeCallbacks(watchdogRunnable)
+                    mainHandler.post(watchdogRunnable)
+                }
+                Intent.ACTION_BATTERY_LOW -> {
+                    if (shouldPauseBackgroundMic()) {
+                        pausedForCallOrScreen = true
+                        stopListeningCleanly()
+                        destroyRecognizer()
+                        updateNotifText("Paused (Low Battery Saver)")
+                    }
+                }
+            }
+        }
+    }
+
     private val watchdogRunnable = object : Runnable {
         override fun run() {
             if (!running) return
@@ -90,13 +121,16 @@ class WakeWordService : Service() {
             if (shouldPause && !pausedForCallOrScreen) {
                 pausedForCallOrScreen = true
                 stopListeningCleanly()
-                updateNotifText("Paused cleanly (in call or screen off)")
+                updateNotifText("Paused cleanly (in call / power save)")
             } else if (!shouldPause && pausedForCallOrScreen && !isAssistActive) {
                 pausedForCallOrScreen = false
                 updateNotifText("Listening silently for \"Hey Dost\"...")
                 scheduleRestart(700L)
             }
-            mainHandler.postDelayed(this, 2200L)
+            val pm = getSystemService(PowerManager::class.java)
+            if (pm == null || pm.isInteractive) {
+                mainHandler.postDelayed(this, 2800L)
+            }
         }
     }
 
@@ -106,6 +140,16 @@ class WakeWordService : Service() {
         super.onCreate()
         instance = this
         createChannels()
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_BATTERY_LOW)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(powerStateReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(powerStateReceiver, f)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -146,6 +190,12 @@ class WakeWordService : Service() {
         if (am != null && am.mode != AudioManager.MODE_NORMAL) return true
         val pm = getSystemService(PowerManager::class.java)
         if (pm != null && !pm.isInteractive) return true
+        if (Prefs(this).lowBatteryGuard) {
+            val bm = getSystemService(BatteryManager::class.java)
+            val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
+            val charging = bm?.isCharging ?: false
+            if (pct in 1..15 && !charging) return true
+        }
         return false
     }
 
@@ -494,6 +544,7 @@ class WakeWordService : Service() {
         isRunning = false
         pausedForCallOrScreen = false
         running = false
+        try { unregisterReceiver(powerStateReceiver) } catch (_: Exception) {}
         mainHandler.removeCallbacksAndMessages(null)
         restoreSpeechBeeps()
         recognizer?.destroy()

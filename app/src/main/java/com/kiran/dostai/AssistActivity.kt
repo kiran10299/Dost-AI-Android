@@ -78,12 +78,22 @@ class AssistActivity : AppCompatActivity() {
             } else false
         }
 
-        // Quick 1-Tap Action Chips
-        findViewById<Button>(R.id.chipNetflix).setOnClickListener { runCommand("open netflix") }
-        findViewById<Button>(R.id.chipYoutube).setOnClickListener { runCommand("open youtube") }
-        findViewById<Button>(R.id.chipWeather).setOnClickListener { runCommand("weather in Bengaluru") }
-        findViewById<Button>(R.id.chipTimer).setOnClickListener { runCommand("set timer for 5 minutes") }
-        findViewById<Button>(R.id.chipTorch).setOnClickListener { runCommand("turn on flashlight") }
+        // Quick 1-Tap Action Chips dynamically adapted by SelfLearningMemory
+        val chipBtns = listOf(
+            findViewById<Button>(R.id.chipNetflix),
+            findViewById<Button>(R.id.chipYoutube),
+            findViewById<Button>(R.id.chipWeather),
+            findViewById<Button>(R.id.chipTimer),
+            findViewById<Button>(R.id.chipTorch)
+        )
+        val rankedChips = SelfLearningMemory.getTopQuickChips(this)
+        chipBtns.forEachIndexed { idx, btn ->
+            val pair = rankedChips.getOrNull(idx)
+            if (pair != null) {
+                btn.text = pair.first
+                btn.setOnClickListener { runCommand(pair.second) }
+            }
+        }
 
         handleIncomingIntent(intent)
     }
@@ -252,7 +262,7 @@ class AssistActivity : AppCompatActivity() {
                 return@thread
             }
 
-            val aiReply = FleetAndAiClient.askSmartAssistant(cmd, prefs)
+            val aiReply = FleetAndAiClient.askSmartAssistant(applicationContext, cmd, prefs)
             mainHandler.post {
                 tvHeader.text = "💬 DOST.AI ASSISTANT"
                 tvReply.text = aiReply

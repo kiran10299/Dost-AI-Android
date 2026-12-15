@@ -80,6 +80,20 @@
             android:layout_marginTop="8dp"
             android:text="4. Disable Battery Restriction (Unrestricted)" />
 
+        <Button
+            android:id="@+id/btnGrantWriteSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="5. Allow Modify System Settings (Brightness)" />
+
+        <Button
+            android:id="@+id/btnGrantContactsCall"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="6. Allow Contacts &amp; Phone (Call / WhatsApp / Email)" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -126,6 +140,36 @@
             android:layout_marginTop="8dp"
             android:hint="Optional Cloudflare Worker URL (Spotify + AI)"
             android:inputType="textUri"
+            android:textColor="#F8FAFC"
+            android:textColorHint="#64748B" />
+
+        <EditText
+            android:id="@+id/etSpeakerName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Google Home / Nest Speaker Name (e.g. Google Home)"
+            android:inputType="text"
+            android:textColor="#F8FAFC"
+            android:textColorHint="#64748B" />
+
+        <EditText
+            android:id="@+id/etHaUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Optional Home Assistant URL (Google Dot Voice)"
+            android:inputType="textUri"
+            android:textColor="#F8FAFC"
+            android:textColorHint="#64748B" />
+
+        <EditText
+            android:id="@+id/etHaToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Optional Home Assistant Long-Lived Token"
+            android:inputType="textPassword"
             android:textColor="#F8FAFC"
             android:textColorHint="#64748B" />
 

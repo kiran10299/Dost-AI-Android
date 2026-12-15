@@ -1,5 +1,6 @@
 package com.kiran.dostai
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -51,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.0")
+                setRequestProperty("User-Agent", "DostAI-Android/1.4")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -108,11 +109,35 @@ object FleetAndAiClient {
         }
     }
 
+    fun announceOnGoogleHomeHa(prefs: Prefs, message: String): Boolean {
+        val base = prefs.homeAssistantUrl.trim().trimEnd('/')
+        val tok = prefs.homeAssistantToken.trim()
+        if (!base.startsWith("http") || tok.isBlank()) return false
+        return try {
+            val conn = (URL("$base/api/services/tts/google_translate_say").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $tok")
+            }
+            val payload = JSONObject()
+                .put("entity_id", "media_player.all")
+                .put("message", message)
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+            val ok = conn.responseCode in 200..299
+            conn.disconnect()
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun tryZeroKeyLiveTools(prompt: String): String? {
         val q = prompt.trim()
         val ql = q.lowercase()
 
-        // 1. Live Weather ("weather in Bengaluru", "temperature")
         if (Regex("\\b(weather|temperature|forecast|rain|humidity)\\b").containsMatchIn(ql)) {
             val cityM = Regex("(?:in|at|for)\\s+([a-zA-Z\\s.-]{2,30})").find(q)
             val city = cityM?.groupValues?.get(1)?.trim() ?: "Bengaluru"
@@ -132,7 +157,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 2. Live Currency Conversion ("convert 100 USD to INR")
         val fxM = Regex("(?:convert\\s+)?(\\d+(?:\\.\\d+)?)?\\s*([a-zA-Z]{3})\\s+(?:to|in)\\s+([a-zA-Z]{3})", RegexOption.IGNORE_CASE).find(q)
         if (fxM != null && Regex("\\b(convert|usd|inr|eur|gbp|jpy|rate)\\b").containsMatchIn(ql)) {
             val amt = fxM.groupValues[1].ifBlank { "1" }
@@ -145,7 +169,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 3. Bitcoin / Crypto rates
         if (Regex("\\b(bitcoin|btc|ethereum|eth|crypto)\\b").containsMatchIn(ql)) {
             val cg = httpGetText("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd,inr")
             val btc = if (cg != null) JSONObject(cg).optJSONObject("bitcoin") else null
@@ -154,7 +177,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 4. Dictionary ("define <word>")
         val defM = Regex("^define\\s+([a-zA-Z-]+)$", RegexOption.IGNORE_CASE).find(q)
         if (defM != null) {
             val word = defM.groupValues[1]
@@ -168,7 +190,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 5. Tech News ("tech news", "headlines")
         if (Regex("\\b(tech news|headlines|hacker news)\\b").containsMatchIn(ql)) {
             val idsRaw = httpGetText("https://hacker-news.firebaseio.com/v0/topstories.json")
             if (idsRaw != null) {
@@ -192,7 +213,6 @@ object FleetAndAiClient {
             .trim('?', '.', '!', ' ')
         if (cleaned.length < 2) return null
 
-        // 1. DuckDuckGo Instant Answer
         val ddgRaw = httpGetText("https://api.duckduckgo.com/?q=${URLEncoder.encode(cleaned, "UTF-8")}&format=json&no_html=1&skip_disambig=1")
         if (ddgRaw != null) {
             val obj = JSONObject(ddgRaw)
@@ -200,7 +220,6 @@ object FleetAndAiClient {
             if (ans.isNotBlank()) return ans.take(420)
         }
 
-        // 2. Wikipedia OpenSearch + Summary
         val srRaw = httpGetText("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${URLEncoder.encode(cleaned, "UTF-8")}&srlimit=1&format=json")
         if (srRaw != null) {
             val title = JSONObject(srRaw).optJSONObject("query")?.optJSONArray("search")?.optJSONObject(0)?.optString("title", "")
@@ -219,8 +238,9 @@ object FleetAndAiClient {
         while (history.size > 12) history.removeAt(0)
     }
 
-    fun askSmartAssistant(prompt: String, prefs: Prefs): String {
-        // 1. Always try deterministic live tools first (Weather, Currency, News, Dictionary)
+    fun askSmartAssistant(context: Context, prompt: String, prefs: Prefs): String {
+        SelfLearningMemory.extractAndLearn(context, prompt)
+
         tryZeroKeyLiveTools(prompt)?.let { ans ->
             recordTurn(prompt, ans)
             return ans
@@ -228,9 +248,12 @@ object FleetAndAiClient {
 
         val key = prefs.apiKey.trim()
         val worker = prefs.workerUrl.trim().trimEnd('/')
-        val sys = "You are Dost.ai OS, Kiran Shivakumar's intelligent personal Android AI assistant (like Google Assistant). Answer naturally, clearly, and concisely in 1-4 spoken sentences unless detailed steps are requested."
+        val memBlock = SelfLearningMemory.buildMemoryPromptBlock(context)
+        val sys = buildString {
+            append("You are Dost.ai OS, Kiran Shivakumar's intelligent, self-learning Android AI assistant. Answer clearly and concisely in 1-4 spoken sentences unless detailed steps are requested.\n")
+            if (memBlock.isNotBlank()) append(memBlock)
+        }
 
-        // 2. Configured Groq / OpenRouter / OpenAI Key
         if (key.startsWith("gsk_") || key.startsWith("sk-")) {
             val ans = callOpenAiCompat(prompt, key, sys)
             if (ans != null) {
@@ -239,7 +262,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 3. Configured Google Gemini Key
         if (key.startsWith("AIza")) {
             val ans = callGemini(prompt, key, sys)
             if (ans != null) {
@@ -248,7 +270,6 @@ object FleetAndAiClient {
             }
         }
 
-        // 4. Configured Cloudflare Worker Proxy
         if (worker.startsWith("http")) {
             val ans = callWorker(prompt, worker)
             if (ans != null) {
@@ -257,10 +278,9 @@ object FleetAndAiClient {
             }
         }
 
-        // 5. Built-in conversational greetings + Zero-Key DuckDuckGo / Wikipedia Live Knowledge
         val ql = prompt.lowercase().trim()
         if (Regex("^(?:hi|hello|hey|good morning|good afternoon|good evening|how are you|who are you)\\b").containsMatchIn(ql)) {
-            return "Hey Kiran! I'm Dost, your personal assistant. Ask me any question, check the weather, set a timer or alarm, or say open Netflix, YouTube, or Spotify!"
+            return "Hey Kiran! I'm Dost, your self-learning assistant. I can set alarms, adjust brightness or volume, lock your screen, call or email contacts, control your Google Home speaker, and open any app!"
         }
 
         tryKnowledgeFallback(prompt)?.let { ans ->
@@ -268,7 +288,7 @@ object FleetAndAiClient {
             return ans
         }
 
-        return "I couldn't find an instant web summary for that. Add a free Groq (gsk_...) or Gemini (AIza...) key inside the Dost.ai app for full conversational reasoning on any topic!"
+        return "I couldn't find an instant web summary for that. Add a free Groq (gsk_...) or Gemini (AIza...) key inside the Dost.ai app for full AI conversation!"
     }
 
     private fun discoverGroqModel(key: String): String? {

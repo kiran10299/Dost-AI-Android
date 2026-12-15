@@ -42,6 +42,9 @@ class MainActivity : AppCompatActivity() {
         val etPass = findViewById<EditText>(R.id.etPassphrase).apply { setText(prefs.passphrase) }
         val etKey = findViewById<EditText>(R.id.etApiKey).apply { setText(prefs.apiKey) }
         val etWorker = findViewById<EditText>(R.id.etWorkerUrl).apply { setText(prefs.workerUrl) }
+        val etSpeaker = findViewById<EditText>(R.id.etSpeakerName).apply { setText(prefs.defaultSpeakerName) }
+        val etHaUrl = findViewById<EditText>(R.id.etHaUrl).apply { setText(prefs.homeAssistantUrl) }
+        val etHaToken = findViewById<EditText>(R.id.etHaToken).apply { setText(prefs.homeAssistantToken) }
 
         findViewById<Button>(R.id.btnVolUpTrigger).setOnClickListener {
             Toast.makeText(this, "Open 'Installed apps' -> enable 'Dost.ai Volume-Up Trigger'", Toast.LENGTH_LONG).show()
@@ -84,13 +87,24 @@ class MainActivity : AppCompatActivity() {
             startActivity(i)
         }
 
+        findViewById<Button>(R.id.btnGrantWriteSettings).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+        }
+
+        findViewById<Button>(R.id.btnGrantContactsCall).setOnClickListener {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 102)
+        }
+
         findViewById<Button>(R.id.btnSaveSettings).setOnClickListener {
             prefs.email = etEmail.text.toString()
             prefs.passphrase = etPass.text.toString()
             prefs.apiKey = etKey.text.toString()
             prefs.workerUrl = etWorker.text.toString()
+            prefs.defaultSpeakerName = etSpeaker.text.toString()
+            prefs.homeAssistantUrl = etHaUrl.text.toString()
+            prefs.homeAssistantToken = etHaToken.text.toString()
             refreshStatus()
-            Toast.makeText(this, "Saved Fleet & AI settings!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved Fleet, Google Home & AI settings!", Toast.LENGTH_SHORT).show()
         }
 
         refreshStatus()
@@ -138,22 +152,26 @@ class MainActivity : AppCompatActivity() {
                 PERM_ACTION_TEST_POPUP -> startActivity(Intent(this, AssistActivity::class.java))
             }
             pendingPermAction = 0
+        } else if (requestCode == 102) {
+            refreshStatus()
+            Toast.makeText(this, "Updated Contacts & Calling permissions.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun refreshStatus() {
         val overlayOk = Settings.canDrawOverlays(this)
+        val writeOk = Settings.System.canWrite(this)
+        val contactsOk = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         val pm = getSystemService(PowerManager::class.java)
         val battOk = pm.isIgnoringBatteryOptimizations(packageName)
         val volOk = VolumeKeyAccessibilityService.isServiceConnected
         val active = WakeWordService.isRunning || prefs.wakeEnabled
-        val heard = WakeWordService.lastHeardText
+        val memCnt = SelfLearningMemory.getMemoryCount(this)
         tvWakeStatus.text = buildString {
-            append("🔊 Long-Press Volume Up: ${if (volOk) "ENABLED ✅ (Zero beep!)" else "Tap #1 below"}\n")
-            append(if (active) "🎙️ Call-Safe \"Hey Dost\": ACTIVE\n" else "🎙️ Call-Safe \"Hey Dost\": OFF\n")
-            if (heard.isNotBlank()) append("Last heard: \"$heard\"\n")
-            append("Overlay: ${if (overlayOk) "GRANTED" else "Tap #3"} · Battery: ${if (battOk) "UNRESTRICTED" else "Tap #4"}\n")
-            append("Tip: You can ALSO add Dost.ai from Quick Settings Panel!")
+            append("🔊 Vol-Up Hold & Lock Screen: ${if (volOk) "ENABLED ✅" else "Tap #1 below"}\n")
+            append(if (active) "🎙️ Call-Safe & Battery-Saver Listener: ACTIVE\n" else "🎙️ Background Listener: OFF\n")
+            append("Overlay: ${if (overlayOk) "OK" else "#3"} · Brightness: ${if (writeOk) "OK" else "#5"} · Contacts: ${if (contactsOk) "OK" else "#6"} · Battery: ${if (battOk) "OK" else "#4"}\n")
+            append("🧠 Self-Learning Memories Saved: $memCnt")
         }
         btnToggleWake.text = if (active) "⏹ Stop Background Listener" else "▶ Start Call-Safe \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {

@@ -3,6 +3,7 @@ package com.kiran.dostai
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -15,7 +16,30 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         var isServiceConnected: Boolean = false
+
+        @Volatile
+        var instance: VolumeKeyAccessibilityService? = null
+
         private const val LONG_PRESS_MS = 520L
+
+        fun lockScreen(): Boolean {
+            val svc = instance ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                svc.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            } else false
+        }
+
+        fun takeScreenshot(): Boolean {
+            val svc = instance ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                svc.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            } else false
+        }
+
+        fun goHome(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false
+        fun goBack(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_BACK) ?: false
+        fun openNotifications(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) ?: false
+        fun openRecents(): Boolean = instance?.performGlobalAction(GLOBAL_ACTION_RECENTS) ?: false
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -33,6 +57,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         isServiceConnected = true
     }
 
@@ -44,7 +69,6 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) {
             return super.onKeyEvent(event)
         }
-        // Never intercept hardware keys while on a phone or WhatsApp/VoIP call
         val am = getSystemService(AudioManager::class.java)
         if (am != null && am.mode != AudioManager.MODE_NORMAL) {
             return super.onKeyEvent(event)
@@ -75,11 +99,12 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private fun vibratePulse() {
         try {
             val vib = getSystemService(Vibrator::class.java)
-            vib?.vibrate(VibrationEffect.createOneShot(34L, VibrationEffect.DEFAULT_AMPLITUDE))
+            vib?.vibrate(VibrationEffect.createOneShot(32L, VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
+        instance = null
         isServiceConnected = false
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
