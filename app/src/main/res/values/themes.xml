@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Dost.Main" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#04060E</item>
+        <item name="android:statusBarColor">#04060E</item>
+        <item name="android:navigationBarColor">#04060E</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="colorSecondary">#34D399</item>
+    </style>
+
+    <style name="Theme.Dost.TranslucentPopup" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="colorPrimary">#38BDF8</item>
+    </style>
+</resources>
