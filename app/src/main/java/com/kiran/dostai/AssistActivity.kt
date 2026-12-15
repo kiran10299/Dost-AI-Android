@@ -3,9 +3,12 @@ package com.kiran.dostai
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -33,6 +36,8 @@ class AssistActivity : AppCompatActivity() {
     private var tts: TextToSpeech? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var busyRetried = false
+    private var mutedMusic = false
+    private var mutedNotif = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +78,13 @@ class AssistActivity : AppCompatActivity() {
             } else false
         }
 
+        // Quick 1-Tap Action Chips
+        findViewById<Button>(R.id.chipNetflix).setOnClickListener { runCommand("open netflix") }
+        findViewById<Button>(R.id.chipYoutube).setOnClickListener { runCommand("open youtube") }
+        findViewById<Button>(R.id.chipWeather).setOnClickListener { runCommand("weather in Bengaluru") }
+        findViewById<Button>(R.id.chipTimer).setOnClickListener { runCommand("set timer for 5 minutes") }
+        findViewById<Button>(R.id.chipTorch).setOnClickListener { runCommand("turn on flashlight") }
+
         handleIncomingIntent(intent)
     }
 
@@ -91,7 +103,39 @@ class AssistActivity : AppCompatActivity() {
             runCommand(spoken)
         } else {
             tvHeader.text = "⚡ PREPARING MIC..."
-            mainHandler.postDelayed({ startVoiceCapture() }, 260L)
+            mainHandler.postDelayed({ startVoiceCapture() }, 240L)
+        }
+    }
+
+    private fun muteChimeBriefly() {
+        try {
+            val am = getSystemService(AudioManager::class.java) ?: return
+            if (am.mode != AudioManager.MODE_NORMAL) return
+            if (!am.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
+                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
+                mutedNotif = true
+            }
+            if (!am.isMusicActive && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                mutedMusic = true
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreChime() {
+        try {
+            val am = getSystemService(AudioManager::class.java) ?: return
+            if (mutedNotif) {
+                am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0)
+                mutedNotif = false
+            }
+            if (mutedMusic) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                mutedMusic = false
+            }
+        } catch (_: Exception) {
+            mutedNotif = false
+            mutedMusic = false
         }
     }
 
@@ -104,11 +148,16 @@ class AssistActivity : AppCompatActivity() {
         try {
             speechRecognizer?.destroy()
         } catch (_: Exception) {}
+        muteChimeBriefly()
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    mainHandler.postDelayed({ restoreChime() }, 350L)
                     tvHeader.text = "⚡ HEY DOST — SPEAK NOW"
                     pbVoice.progress = 15
+                    try {
+                        getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(25L, VibrationEffect.DEFAULT_AMPLITUDE))
+                    } catch (_: Exception) {}
                 }
 
                 override fun onBeginningOfSpeech() {
@@ -128,6 +177,7 @@ class AssistActivity : AppCompatActivity() {
                 }
 
                 override fun onError(error: Int) {
+                    restoreChime()
                     pbVoice.progress = 0
                     if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetried) {
                         busyRetried = true
@@ -144,6 +194,7 @@ class AssistActivity : AppCompatActivity() {
                 }
 
                 override fun onResults(results: Bundle?) {
+                    restoreChime()
                     pbVoice.progress = 0
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val text = matches?.firstOrNull()?.trim().orEmpty()
@@ -174,6 +225,7 @@ class AssistActivity : AppCompatActivity() {
         try {
             speechRecognizer?.startListening(recIntent)
         } catch (_: Exception) {
+            restoreChime()
             tvHeader.text = "⚡ TAP LISTEN OR TYPE BELOW"
         }
     }
@@ -211,6 +263,7 @@ class AssistActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        restoreChime()
         try {
             speechRecognizer?.destroy()
         } catch (_: Exception) {}

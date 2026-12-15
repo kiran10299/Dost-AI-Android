@@ -39,11 +39,18 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btnToggleWake"
+            android:id="@+id/btnVolUpTrigger"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Start Always-On &quot;Hey Dost&quot; Listener" />
+            android:text="🔊 1. Enable Long-Press Volume Up Trigger (0 Beep)" />
+
+        <Button
+            android:id="@+id/btnToggleWake"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="▶ Start Call-Safe &quot;Hey Dost&quot; Listener" />
 
         <Button
             android:id="@+id/btnLaunchPopup"
@@ -57,21 +64,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="1. Set Dost.ai as Default Digital Assistant" />
+            android:text="2. Set Dost.ai as Default Digital Assistant" />
 
         <Button
             android:id="@+id/btnGrantOverlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="2. Allow Display Over Other Apps" />
+            android:text="3. Allow Display Over Other Apps" />
 
         <Button
             android:id="@+id/btnIgnoreBattery"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="3. Disable Battery Restriction (Unrestricted)" />
+            android:text="4. Disable Battery Restriction (Unrestricted)" />
 
         <TextView
             android:layout_width="wrap_content"

@@ -43,6 +43,11 @@ class MainActivity : AppCompatActivity() {
         val etKey = findViewById<EditText>(R.id.etApiKey).apply { setText(prefs.apiKey) }
         val etWorker = findViewById<EditText>(R.id.etWorkerUrl).apply { setText(prefs.workerUrl) }
 
+        findViewById<Button>(R.id.btnVolUpTrigger).setOnClickListener {
+            Toast.makeText(this, "Open 'Installed apps' -> enable 'Dost.ai Volume-Up Trigger'", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+
         btnToggleWake.setOnClickListener {
             if (prefs.wakeEnabled || WakeWordService.isRunning) {
                 prefs.wakeEnabled = false
@@ -140,15 +145,17 @@ class MainActivity : AppCompatActivity() {
         val overlayOk = Settings.canDrawOverlays(this)
         val pm = getSystemService(PowerManager::class.java)
         val battOk = pm.isIgnoringBatteryOptimizations(packageName)
+        val volOk = VolumeKeyAccessibilityService.isServiceConnected
         val active = WakeWordService.isRunning || prefs.wakeEnabled
         val heard = WakeWordService.lastHeardText
         tvWakeStatus.text = buildString {
-            append(if (active) "🎙️ Always-On \"Hey Dost\": ACTIVE\n" else "🎙️ Always-On \"Hey Dost\": OFF\n")
+            append("🔊 Long-Press Volume Up: ${if (volOk) "ENABLED ✅ (Zero beep!)" else "Tap #1 below"}\n")
+            append(if (active) "🎙️ Call-Safe \"Hey Dost\": ACTIVE\n" else "🎙️ Call-Safe \"Hey Dost\": OFF\n")
             if (heard.isNotBlank()) append("Last heard: \"$heard\"\n")
-            append("Overlay Permission: ${if (overlayOk) "GRANTED (required for popup!)" else "MISSING — Tap #2 below!"}\n")
-            append("Battery Unrestricted: ${if (battOk) "YES" else "Needed (#3 below)"}")
+            append("Overlay: ${if (overlayOk) "GRANTED" else "Tap #3"} · Battery: ${if (battOk) "UNRESTRICTED" else "Tap #4"}\n")
+            append("Tip: You can ALSO add Dost.ai from Quick Settings Panel!")
         }
-        btnToggleWake.text = if (active) "⏹ Stop Always-On \"Hey Dost\" Listener" else "▶ Start Always-On \"Hey Dost\" Listener"
+        btnToggleWake.text = if (active) "⏹ Stop Background Listener" else "▶ Start Call-Safe \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {
             "Linked Fleet Channel: ${FleetAndAiClient.deriveFleetTopic(prefs.email, prefs.passphrase)}"
         } else {

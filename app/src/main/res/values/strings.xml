@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dost.ai</string>
+    <string name="vol_service_desc">Hold Volume Up for 0.5 seconds anywhere on your phone to pop up Dost.ai immediately. Normal short taps change volume as usual.</string>
+</resources>

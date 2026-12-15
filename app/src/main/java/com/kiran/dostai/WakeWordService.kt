@@ -8,13 +8,15 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -43,6 +45,9 @@ class WakeWordService : Service() {
         var isRunning: Boolean = false
 
         @Volatile
+        var pausedForCallOrScreen: Boolean = false
+
+        @Volatile
         var lastHeardText: String = ""
 
         @Volatile
@@ -64,7 +69,7 @@ class WakeWordService : Service() {
 
         fun resumeAfterAssist() {
             isAssistActive = false
-            instance?.scheduleRestart(700L)
+            instance?.scheduleRestart(900L)
         }
     }
 
@@ -75,7 +80,25 @@ class WakeWordService : Service() {
     private var lastWakeAt = 0L
     private var mutedNotifByUs = false
     private var mutedSysByUs = false
+    private var mutedMusicByUs = false
     private var pendingTrailingTrigger: Runnable? = null
+
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val shouldPause = shouldPauseBackgroundMic()
+            if (shouldPause && !pausedForCallOrScreen) {
+                pausedForCallOrScreen = true
+                stopListeningCleanly()
+                updateNotifText("Paused cleanly (in call or screen off)")
+            } else if (!shouldPause && pausedForCallOrScreen && !isAssistActive) {
+                pausedForCallOrScreen = false
+                updateNotifText("Listening silently for \"Hey Dost\"...")
+                scheduleRestart(700L)
+            }
+            mainHandler.postDelayed(this, 2200L)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -90,6 +113,7 @@ class WakeWordService : Service() {
             Prefs(this).wakeEnabled = false
             running = false
             isRunning = false
+            mainHandler.removeCallbacks(watchdogRunnable)
             stopListeningCleanly()
             destroyRecognizer()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -97,7 +121,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
 
-        val notif = buildNotification("Listening silently for \"Hey Dost\"...")
+        val notif = buildNotification("Silent Call-Safe Listener Active")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
@@ -107,17 +131,31 @@ class WakeWordService : Service() {
         if (!running) {
             running = true
             isRunning = true
-            mainHandler.post { startSpeechLoop() }
+            mainHandler.post(watchdogRunnable)
+            if (!shouldPauseBackgroundMic()) {
+                mainHandler.post { startSpeechLoop() }
+            }
             startFleetSseListener()
         }
         return START_STICKY
+    }
+
+    private fun shouldPauseBackgroundMic(): Boolean {
+        if (isAssistActive) return true
+        val am = getSystemService(AudioManager::class.java)
+        if (am != null && am.mode != AudioManager.MODE_NORMAL) return true
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm != null && !pm.isInteractive) return true
+        return false
     }
 
     private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Dost.ai Background Listener", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Dost.ai Background Listener", NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                }
             )
             nm.createNotificationChannel(
                 NotificationChannel(POPUP_CHANNEL_ID, "Dost.ai Wakeup Overlay", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -137,7 +175,7 @@ class WakeWordService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Dost.ai Listening")
+            .setContentTitle("Dost.ai Call-Safe Mode")
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_dost_launcher)
             .setContentIntent(openPi)
@@ -158,6 +196,7 @@ class WakeWordService : Service() {
     private fun muteSpeechBeepsTemporarily() {
         try {
             val am = getSystemService(AudioManager::class.java) ?: return
+            if (am.mode != AudioManager.MODE_NORMAL) return
             if (!am.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
                 am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0)
                 mutedNotifByUs = true
@@ -165,6 +204,11 @@ class WakeWordService : Service() {
             if (!am.isStreamMute(AudioManager.STREAM_SYSTEM)) {
                 am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
                 mutedSysByUs = true
+            }
+            // Google SpeechRecognizer plays its start beep on STREAM_MUSIC on Android 12-15
+            if (!am.isMusicActive && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                mutedMusicByUs = true
             }
         } catch (_: Exception) {}
     }
@@ -180,18 +224,21 @@ class WakeWordService : Service() {
                 am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
                 mutedSysByUs = false
             }
+            if (mutedMusicByUs) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                mutedMusicByUs = false
+            }
         } catch (_: Exception) {
             mutedNotifByUs = false
             mutedSysByUs = false
+            mutedMusicByUs = false
         }
     }
 
-    private fun playWakeChime() {
-        restoreSpeechBeeps()
+    private fun vibrateSubtle() {
         try {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 160)
-            mainHandler.postDelayed({ tg.release() }, 250)
+            val vib = getSystemService(Vibrator::class.java)
+            vib?.vibrate(VibrationEffect.createOneShot(34L, VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {}
     }
 
@@ -218,10 +265,10 @@ class WakeWordService : Service() {
     }
 
     private fun scheduleRestart(delayMs: Long) {
-        if (!running || isAssistActive) return
+        if (!running || shouldPauseBackgroundMic()) return
         mainHandler.removeCallbacksAndMessages("restart_tok")
         mainHandler.postAtTime({
-            if (running && !isAssistActive) startSpeechLoop()
+            if (running && !shouldPauseBackgroundMic()) startSpeechLoop()
         }, "restart_tok", SystemClock.uptimeMillis() + delayMs)
     }
 
@@ -248,32 +295,35 @@ class WakeWordService : Service() {
         val sr = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    mainHandler.postDelayed({ restoreSpeechBeeps() }, 350L)
+                    mainHandler.postDelayed({ restoreSpeechBeeps() }, 450L)
                 }
 
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() {
+                    muteSpeechBeepsTemporarily()
+                    mainHandler.postDelayed({ restoreSpeechBeeps() }, 450L)
+                }
 
                 override fun onError(error: Int) {
                     restoreSpeechBeeps()
-                    if (isAssistActive) return
+                    if (shouldPauseBackgroundMic()) return
                     val backoff = when (error) {
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
                         SpeechRecognizer.ERROR_AUDIO -> {
                             destroyRecognizer()
-                            1800L
+                            2500L
                         }
                         SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 600L
-                        else -> 1200L
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 1100L
+                        else -> 1600L
                     }
                     scheduleRestart(backoff)
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (isAssistActive) return
+                    if (shouldPauseBackgroundMic()) return
                     val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: return
                     val first = list.firstOrNull()?.trim().orEmpty()
                     if (first.isNotEmpty()) {
@@ -288,7 +338,7 @@ class WakeWordService : Service() {
                     } else {
                         pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
                         val r = Runnable {
-                            if (!isAssistActive) triggerPopup(trailing)
+                            if (!shouldPauseBackgroundMic()) triggerPopup(trailing)
                         }
                         pendingTrailingTrigger = r
                         mainHandler.postDelayed(r, 850L)
@@ -297,7 +347,7 @@ class WakeWordService : Service() {
 
                 override fun onResults(results: Bundle?) {
                     restoreSpeechBeeps()
-                    if (isAssistActive) return
+                    if (shouldPauseBackgroundMic()) return
                     pendingTrailingTrigger?.let { mainHandler.removeCallbacks(it) }
                     pendingTrailingTrigger = null
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -310,7 +360,7 @@ class WakeWordService : Service() {
                     if (trailing != null) {
                         triggerPopup(trailing)
                     } else {
-                        scheduleRestart(450L)
+                        scheduleRestart(800L)
                     }
                 }
 
@@ -322,7 +372,7 @@ class WakeWordService : Service() {
     }
 
     private fun startSpeechLoop() {
-        if (!running || isAssistActive) return
+        if (!running || shouldPauseBackgroundMic()) return
         try {
             val sr = ensureRecognizer()
             muteSpeechBeepsTemporarily()
@@ -331,14 +381,14 @@ class WakeWordService : Service() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
             }
             sr.startListening(i)
         } catch (_: Exception) {
             restoreSpeechBeeps()
             destroyRecognizer()
-            scheduleRestart(1500L)
+            scheduleRestart(2000L)
         }
     }
 
@@ -348,7 +398,7 @@ class WakeWordService : Service() {
         lastWakeAt = now
         isAssistActive = true
         stopListeningCleanly()
-        playWakeChime()
+        vibrateSubtle()
 
         val intent = Intent(this, AssistActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -358,7 +408,6 @@ class WakeWordService : Service() {
             startActivity(intent)
         } catch (_: Exception) {}
 
-        // Also fire high-priority full-screen fallback if overlay permission isn't active on strict Android 14+ ROMs
         if (!Settings.canDrawOverlays(this)) {
             try {
                 val fsPi = PendingIntent.getActivity(
@@ -366,11 +415,12 @@ class WakeWordService : Service() {
                 )
                 val popupNotif = NotificationCompat.Builder(this, POPUP_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_dost_launcher)
-                    .setContentTitle("⚡ Hey Dost Activated")
+                    .setContentTitle("⚡ Hey Dost Ready")
                     .setContentText(if (trailingCmd.isNotEmpty()) trailingCmd else "Tap to speak your command")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
                     .setFullScreenIntent(fsPi, true)
+                    .setSilent(true)
                     .setAutoCancel(true)
                     .setTimeoutAfter(4000L)
                     .build()
@@ -442,6 +492,7 @@ class WakeWordService : Service() {
         instance = null
         isAssistActive = false
         isRunning = false
+        pausedForCallOrScreen = false
         running = false
         mainHandler.removeCallbacksAndMessages(null)
         restoreSpeechBeeps()
