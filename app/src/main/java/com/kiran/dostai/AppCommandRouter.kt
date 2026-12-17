@@ -1,6 +1,8 @@
 package com.kiran.dostai
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -331,7 +333,56 @@ object AppCommandRouter {
             return RouteOutcome(true, true, "Opening notifications.", speakReply = false)
         }
 
-        // 1. Self-Learning Commands ("sync memory", "what do you remember", "forget ...")
+        // 1. Self-Learning Commands ("sync memory", "good morning", "lock my pc", "what do you remember", "forget ...")
+        if (Regex("^(?:good\\s+morning|morning\\s+briefing|daily\\s+briefing|status\\s+briefing|brief\\s+me)$").matches(q)) {
+            return RouteOutcome(true, false, FleetAndAiClient.buildMorningBriefing(context), speakReply = true)
+        }
+        if (Regex("\\b(?:lock(?:\\s+my)?\\s+(?:pc|laptop|computer|desktop))\\b").containsMatchIn(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Enter your DOST_SYNC_PIN passphrase in settings to lock your PC remotely.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "lock_pc").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Sent Lock command to your Windows PC." else "Could not reach fleet channel to lock PC.", speakReply = true)
+        }
+        if (Regex("^(?:pause|play|resume)\\s+(?:my\\s+)?(?:pc|laptop|computer)$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "media_key").put("key", "play_pause").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Toggled playback on your PC." else "Failed to reach PC.", speakReply = true)
+        }
+        if (Regex("^mute\\s+(?:my\\s+)?(?:pc|laptop|computer)$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "media_key").put("key", "mute").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Muted audio on your PC." else "Failed to reach PC.", speakReply = true)
+        }
+        if (Regex("^(?:increase|raise|turn up)\\s+(?:my\\s+)?(?:pc|laptop)\\s+volume$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "media_key").put("key", "vol_up").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Turned up PC volume." else "Failed to reach PC.", speakReply = true)
+        }
+        if (Regex("^(?:decrease|lower|turn down)\\s+(?:my\\s+)?(?:pc|laptop)\\s+volume$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "media_key").put("key", "vol_down").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Turned down PC volume." else "Failed to reach PC.", speakReply = true)
+        }
+        if (Regex("^(?:send|copy|push)\\s+clipboard\\s+to\\s+(?:my\\s+)?(?:pc|laptop|computer)$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            var clipText = ""
+            val latch = java.util.concurrent.CountDownLatch(1)
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                } catch (_: Exception) {}
+                latch.countDown()
+            }
+            try { latch.await(800, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
+            if (clipText.isBlank()) return RouteOutcome(true, false, "Your phone clipboard is currently empty.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "clipboard_set").put("text", clipText.take(2000)).put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Pushed your clipboard to Windows PC!" else "Failed to push clipboard.", speakReply = true)
+        }
+        if (Regex("^(?:get|copy|pull)\\s+(?:my\\s+)?(?:pc|laptop)\\s+clipboard$").matches(q)) {
+            if (prefs.passphrase.isBlank()) return RouteOutcome(true, false, "Set your DOST_SYNC_PIN passphrase first.", speakReply = true)
+            val ok = FleetAndAiClient.publishFleetCommand(prefs.email, prefs.passphrase, JSONObject().put("type", "clipboard_get").put("target", "pc"))
+            return RouteOutcome(true, false, if (ok) "Requested Windows PC clipboard — it will sync to your phone automatically!" else "Failed to request PC clipboard.", speakReply = true)
+        }
         if (Regex("^(?:sync|cloud\\s*sync)\\s+(?:memory|memories|tasks|vault|cloud|devices?)$").matches(q)) {
             val res = FleetAndAiClient.syncMemoryVault(context, prefs)
             return RouteOutcome(true, false, res, speakReply = true)

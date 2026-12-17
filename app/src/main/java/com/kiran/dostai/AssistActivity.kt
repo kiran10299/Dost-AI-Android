@@ -13,11 +13,14 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.text.method.ScrollingMovementMethod
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -29,6 +32,7 @@ class AssistActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private lateinit var tvHeader: TextView
+    private lateinit var voiceOrbView: VoiceOrbView
     private lateinit var pbVoice: ProgressBar
     private lateinit var etCommand: EditText
     private lateinit var tvReply: TextView
@@ -38,6 +42,7 @@ class AssistActivity : AppCompatActivity() {
     private var busyRetried = false
     private var mutedMusic = false
     private var mutedNotif = false
+    private val turnLog = mutableListOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,9 +56,24 @@ class AssistActivity : AppCompatActivity() {
 
         prefs = Prefs(this)
         tvHeader = findViewById(R.id.tvAssistHeader)
+        voiceOrbView = findViewById(R.id.voiceOrbView)
         pbVoice = findViewById(R.id.pbVoiceLevel)
         etCommand = findViewById(R.id.etAssistCommand)
-        tvReply = findViewById(R.id.tvAssistReply)
+        tvReply = findViewById(R.id.tvAssistReply).apply {
+            movementMethod = ScrollingMovementMethod()
+        }
+
+        // Smooth holographic card entrance
+        findViewById<LinearLayout>(R.id.assistCardContainer)?.apply {
+            alpha = 0f
+            translationY = 70f
+            animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
 
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -78,7 +98,6 @@ class AssistActivity : AppCompatActivity() {
             } else false
         }
 
-        // Quick 1-Tap Action Chips dynamically adapted by SelfLearningMemory
         val chipBtns = listOf(
             findViewById<Button>(R.id.chipNetflix),
             findViewById<Button>(R.id.chipYoutube),
@@ -112,7 +131,8 @@ class AssistActivity : AppCompatActivity() {
             etCommand.setText(spoken)
             runCommand(spoken)
         } else {
-            tvHeader.text = "⚡ PREPARING MIC..."
+            tvHeader.text = "⚡ PREPARING VOICE ORB..."
+            voiceOrbView.setStateMode("listening")
             mainHandler.postDelayed({ startVoiceCapture() }, 240L)
         }
     }
@@ -153,17 +173,20 @@ class AssistActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             tvHeader.text = "⚠️ GRANT MIC PERMISSION IN DOST.AI APP"
+            voiceOrbView.setStateMode("idle")
             return
         }
         try {
             speechRecognizer?.destroy()
         } catch (_: Exception) {}
         muteChimeBriefly()
+        voiceOrbView.setStateMode("listening")
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     mainHandler.postDelayed({ restoreChime() }, 350L)
                     tvHeader.text = "⚡ HEY DOST — SPEAK NOW"
+                    voiceOrbView.setStateMode("listening")
                     pbVoice.progress = 15
                     try {
                         getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(25L, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -172,11 +195,13 @@ class AssistActivity : AppCompatActivity() {
 
                 override fun onBeginningOfSpeech() {
                     tvHeader.text = "🎙️ LISTENING..."
+                    voiceOrbView.setStateMode("listening")
                 }
 
                 override fun onRmsChanged(rmsdB: Float) {
                     val lvl = ((rmsdB + 2f) * 8f).toInt().coerceIn(5, 100)
                     pbVoice.progress = lvl
+                    voiceOrbView.setRmsLevel(lvl / 100f)
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -184,11 +209,13 @@ class AssistActivity : AppCompatActivity() {
                 override fun onEndOfSpeech() {
                     pbVoice.progress = 0
                     tvHeader.text = "⚙️ THINKING..."
+                    voiceOrbView.setStateMode("thinking")
                 }
 
                 override fun onError(error: Int) {
                     restoreChime()
                     pbVoice.progress = 0
+                    voiceOrbView.setStateMode("idle")
                     if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !busyRetried) {
                         busyRetried = true
                         WakeWordService.pauseForAssist()
@@ -196,10 +223,10 @@ class AssistActivity : AppCompatActivity() {
                         return
                     }
                     tvHeader.text = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH -> "⚡ DIDN'T CATCH THAT — TAP LISTEN"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "⚡ NO SPEECH HEARD — TAP LISTEN"
+                        SpeechRecognizer.ERROR_NO_MATCH -> "⚡ DIDN'T CATCH THAT — TAP 🎙️"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "⚡ NO SPEECH HEARD — TAP 🎙️"
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "⚠️ NETWORK NEEDED FOR SPEECH"
-                        else -> "⚡ TAP LISTEN OR TYPE BELOW"
+                        else -> "⚡ TAP 🎙️ OR TYPE BELOW"
                     }
                 }
 
@@ -212,7 +239,8 @@ class AssistActivity : AppCompatActivity() {
                         etCommand.setText(text)
                         runCommand(text)
                     } else {
-                        tvHeader.text = "⚡ TAP LISTEN OR TYPE BELOW"
+                        voiceOrbView.setStateMode("idle")
+                        tvHeader.text = "⚡ TAP 🎙️ OR TYPE BELOW"
                     }
                 }
 
@@ -236,24 +264,34 @@ class AssistActivity : AppCompatActivity() {
             speechRecognizer?.startListening(recIntent)
         } catch (_: Exception) {
             restoreChime()
-            tvHeader.text = "⚡ TAP LISTEN OR TYPE BELOW"
+            voiceOrbView.setStateMode("idle")
+            tvHeader.text = "⚡ TAP 🎙️ OR TYPE BELOW"
         }
+    }
+
+    private fun pushTurnAndDisplay(userCmd: String, reply: String) {
+        turnLog.add("You: $userCmd\nDost: $reply")
+        while (turnLog.size > 3) turnLog.removeAt(0)
+        tvReply.text = turnLog.joinToString("\n\n")
+        tvReply.scrollTo(0, 0)
     }
 
     private fun runCommand(rawCmd: String) {
         val cmd = rawCmd.trim()
         if (cmd.isEmpty()) return
         tvHeader.text = "⚙️ EXECUTING..."
-        tvReply.text = "Working on: $cmd"
+        voiceOrbView.setStateMode("thinking")
+        tvReply.text = "You: $cmd\n⏳ Processing..."
 
         thread(start = true) {
             val route = AppCommandRouter.executeCommandSync(applicationContext, cmd, prefs)
             if (route.handled) {
                 mainHandler.post {
                     tvHeader.text = "✅ DONE"
-                    tvReply.text = route.message
+                    voiceOrbView.setStateMode("done")
+                    pushTurnAndDisplay(cmd, route.message)
                     if (route.speakReply) {
-                        tts?.speak(route.message.take(260), TextToSpeech.QUEUE_FLUSH, null, "dost_tool")
+                        tts?.speak(route.message.take(300), TextToSpeech.QUEUE_FLUSH, null, "dost_tool")
                     }
                     if (route.launchedLocally) {
                         mainHandler.postDelayed({ finish() }, 900L)
@@ -265,7 +303,8 @@ class AssistActivity : AppCompatActivity() {
             val aiReply = FleetAndAiClient.askSmartAssistant(applicationContext, cmd, prefs)
             mainHandler.post {
                 tvHeader.text = "💬 DOST.AI ASSISTANT"
-                tvReply.text = aiReply
+                voiceOrbView.setStateMode("done")
+                pushTurnAndDisplay(cmd, aiReply)
                 tts?.speak(aiReply.take(320), TextToSpeech.QUEUE_FLUSH, null, "dost_reply")
             }
         }

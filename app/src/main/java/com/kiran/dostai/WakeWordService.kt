@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
@@ -511,6 +514,17 @@ class WakeWordService : Service() {
                                     prefs.email, prefs.passphrase,
                                     JSONObject().put("type", "pong_fleet").put("name", Build.MODEL).put("role", "phone").put("os", "android")
                                 )
+                            } else if (type == "clipboard_reply") {
+                                val clipTxt = cmd.optString("text", "")
+                                if (clipTxt.isNotBlank()) {
+                                    mainHandler.post {
+                                        try {
+                                            val cm = getSystemService(ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(ClipData.newPlainText("PC Clipboard", clipTxt))
+                                            Toast.makeText(applicationContext, "Copied PC clipboard to phone!", Toast.LENGTH_SHORT).show()
+                                        } catch (_: Exception) {}
+                                    }
+                                }
                             } else if (type in listOf("open_url", "open_app")) {
                                 val tgt = cmd.optString("target", "all").lowercase()
                                 if (tgt in listOf("", "all", "every", "phone", "mobile", "android", Build.MODEL.lowercase())) {

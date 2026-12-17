@@ -41,7 +41,7 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "Dark-glass UI redesign, status chips, pre-linked Cloudflare Worker & automatic in-app OTA updater"
+            "changelog": "Holographic animated Voice Orb HUD, Home Screen Widget, Memory Vault UI, Morning Briefing & PC Remote Control"
           }
           EOF
           cat version.json

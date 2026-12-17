@@ -3,27 +3,21 @@
     android:id="@+id/assistBackdrop"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="16dp">
+    android:padding="14dp">
 
     <LinearLayout
+        android:id="@+id/assistCardContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_popup_card"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_popup_glow"
         android:clickable="true"
         android:focusable="true"
         android:orientation="vertical"
         android:padding="18dp">
 
-        <!-- TOP DRAG PILL -->
-        <View
-            android:layout_width="40dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="12dp"
-            android:background="#334155" />
-
+        <!-- TOP BAR: HANDLE + VERSION + CLOSE -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -31,67 +25,86 @@
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/tvAssistHeader"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="⚡ HEY DOST — SPEAK NOW"
-                android:textColor="#38BDF8"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_chip_pill"
-                android:paddingLeft="9dp"
-                android:paddingTop="3dp"
-                android:paddingRight="9dp"
-                android:paddingBottom="3dp"
-                android:text="DOST.AI v1.6"
+                android:paddingLeft="10dp"
+                android:paddingTop="4dp"
+                android:paddingRight="10dp"
+                android:paddingBottom="4dp"
+                android:text="DOST.AI v1.7"
                 android:textColor="#6EE7B7"
-                android:textSize="10sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
+
+            <View
+                android:layout_width="42dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="42dp"
+                android:layout_weight="0"
+                android:background="#334155" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnAssistClose"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_chip_pill"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="✕"
+                android:textAllCaps="false"
+                android:textColor="#94A3B8"
+                android:textSize="13sp" />
         </LinearLayout>
+
+        <!-- ANIMATED HOLOGRAPHIC VOICE ORB -->
+        <com.kiran.dostai.VoiceOrbView
+            android:id="@+id/voiceOrbView"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:id="@+id/tvAssistHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="⚡ HEY DOST — SPEAK NOW"
+            android:textColor="#7DD3FC"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
 
         <ProgressBar
             android:id="@+id/pbVoiceLevel"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="3dp"
+            android:layout_marginTop="6dp"
             android:max="100"
             android:progress="0"
             android:progressTint="#34D399" />
 
-        <EditText
-            android:id="@+id/etAssistCommand"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/bg_input_field"
-            android:hint="Say: set alarm at 9 pm or play lo-fi on spotify"
-            android:imeOptions="actionGo"
-            android:inputType="text"
-            android:padding="12dp"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B"
-            android:textSize="15sp" />
-
+        <!-- CONVERSATION REPLY CARD -->
         <TextView
             android:id="@+id/tvAssistReply"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_input_field"
             android:lineSpacingExtra="3dp"
             android:maxLines="8"
-            android:padding="12dp"
+            android:padding="13dp"
             android:scrollbars="vertical"
-            android:text="Ready for your command..."
+            android:text="Say &quot;Good morning&quot;, &quot;Lock my PC&quot;, &quot;Open Netflix&quot;, or ask anything..."
             android:textColor="#E2E8F0"
             android:textSize="13sp" />
 
+        <!-- DYNAMIC QUICK CHIPS -->
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -174,53 +187,53 @@
             </LinearLayout>
         </HorizontalScrollView>
 
+        <!-- UNIFIED BOTTOM COMMAND DOCK -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:gravity="end"
+            android:layout_marginTop="10dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnAssistClose"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
+            <EditText
+                android:id="@+id/etAssistCommand"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
                 android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_btn_glass"
-                android:minWidth="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_input_field"
+                android:hint="Ask or command Dost.ai..."
+                android:imeOptions="actionGo"
+                android:inputType="text"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
-                android:text="Dismiss"
-                android:textAllCaps="false"
-                android:textColor="#94A3B8"
-                android:textSize="13sp" />
+                android:textColor="#F8FAFC"
+                android:textColorHint="#64748B"
+                android:textSize="14.5sp" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnAssistMic"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="8dp"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="7dp"
                 android:background="@drawable/bg_btn_glass"
                 android:minWidth="0dp"
-                android:paddingLeft="14dp"
-                android:paddingRight="14dp"
-                android:text="🎙️ Listen"
+                android:padding="0dp"
+                android:text="🎙️"
                 android:textAllCaps="false"
-                android:textColor="#34D399"
-                android:textSize="13sp" />
+                android:textSize="17sp" />
 
             <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnAssistRun"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_width="54dp"
+                android:layout_height="46dp"
                 android:background="@drawable/bg_btn_primary"
                 android:minWidth="0dp"
-                android:paddingLeft="18dp"
-                android:paddingRight="18dp"
-                android:text="Run ↗"
+                android:padding="0dp"
+                android:text="↗"
                 android:textAllCaps="false"
                 android:textColor="#040B1A"
-                android:textSize="13.5sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>

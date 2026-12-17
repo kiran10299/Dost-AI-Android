@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvAppVersion: TextView
     private lateinit var btnToggleWake: Button
     private lateinit var tvTopicInfo: TextView
+    private lateinit var tvMemoryVaultList: TextView
 
     private lateinit var layoutUpdateBanner: LinearLayout
     private lateinit var tvUpdateTitle: TextView
@@ -54,6 +55,9 @@ class MainActivity : AppCompatActivity() {
         tvAppVersion = findViewById(R.id.tvAppVersion)
         btnToggleWake = findViewById(R.id.btnToggleWake)
         tvTopicInfo = findViewById(R.id.tvTopicInfo)
+        tvMemoryVaultList = findViewById(R.id.tvMemoryVaultList).apply {
+            movementMethod = android.text.method.ScrollingMovementMethod()
+        }
 
         layoutUpdateBanner = findViewById(R.id.layoutUpdateBanner)
         tvUpdateTitle = findViewById(R.id.tvUpdateTitle)
@@ -153,6 +157,24 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             runUpdateCheck(manual = true)
+        }
+
+        val etQuickMem = findViewById<EditText>(R.id.etQuickMemory)
+        findViewById<Button>(R.id.btnAddMemory).setOnClickListener {
+            val txt = etQuickMem.text.toString().trim()
+            if (txt.length < 2) return@setOnClickListener
+            val learned = SelfLearningMemory.extractAndLearn(this, txt)
+            if (learned == null) SelfLearningMemory.saveFact(this, "Saved Note", txt)
+            etQuickMem.setText("")
+            refreshStatus()
+            FleetAndAiClient.syncMemoryVaultAsync(this, prefs)
+            Toast.makeText(this, learned ?: "Memory saved & syncing to Cloud KV!", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnClearMemories).setOnClickListener {
+            val removed = SelfLearningMemory.forget(this, "everything")
+            refreshStatus()
+            FleetAndAiClient.syncMemoryVaultAsync(this, prefs)
+            Toast.makeText(this, "Cleared $removed memory item(s).", Toast.LENGTH_SHORT).show()
         }
 
         btnInstallUpdate.setOnClickListener {
@@ -306,5 +328,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Enter your DOST_SYNC_PIN passphrase above to sync ${prefs.email} with PC & Web."
         }
+        tvMemoryVaultList.text = SelfLearningMemory.getSummaryList(this)
     }
 }

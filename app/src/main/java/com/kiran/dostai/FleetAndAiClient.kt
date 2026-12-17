@@ -52,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.6")
+                setRequestProperty("User-Agent", "DostAI-Android/1.7")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -438,7 +438,7 @@ object FleetAndAiClient {
                 connectTimeout = 9000
                 readTimeout = 9000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "DostAI-Android/1.6")
+                setRequestProperty("User-Agent", "DostAI-Android/1.7")
             }
             val payload = JSONObject().apply {
                 put("sync_action", "merge")
@@ -473,5 +473,17 @@ object FleetAndAiClient {
         if (prefs.workerUrl.trim().startsWith("http") && prefs.passphrase.isNotBlank()) {
             Thread { syncMemoryVault(context.applicationContext, prefs) }.start()
         }
+    }
+
+    fun buildMorningBriefing(context: Context): String {
+        val weather = tryZeroKeyLiveTools("weather in Bengaluru") ?: "Weather unavailable offline."
+        val bm = context.getSystemService(android.os.BatteryManager::class.java)
+        val pct = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        val memCount = SelfLearningMemory.getMemoryCount(context)
+        val headlines = tryZeroKeyLiveTools("hacker news")
+            ?.lineSequence()?.drop(1)?.take(2)?.joinToString(" | ")
+            ?: "Ask me for live AI or PC control."
+        val batText = if (pct >= 0) "Battery $pct%." else ""
+        return "Good morning Kiran! $weather $batText You have $memCount saved memory items synced with your Web Vault. Top tech headlines: $headlines"
     }
 }
