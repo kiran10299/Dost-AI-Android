@@ -26,11 +26,26 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Decode Release Keystore
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_ALIAS_FALLBACK: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          echo "$RELEASE_KEYSTORE_B64" | tr -d '\n\r ' | base64 -d > app/dost-release.p12
+          DETECTED_ALIAS=$(keytool -list -keystore app/dost-release.p12 -storetype PKCS12 -storepass "$RELEASE_KEYSTORE_PASS" | awk -F, '/PrivateKeyEntry/{print $1; exit}')
+          echo "RELEASE_KEY_ALIAS=${DETECTED_ALIAS:-$RELEASE_KEY_ALIAS_FALLBACK}" >> $GITHUB_ENV
+          echo "RELEASE_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/dost-release.p12" >> $GITHUB_ENV
 
-      - name: Copy DostAI-Assistant.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk DostAI-Assistant.apk
+      - name: Build Signed Release APK
+        env:
+          RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk DostAI-Assistant.apk
+          keytool -printcert -jarfile DostAI-Assistant.apk | head -n 15
+          rm -f app/dost-release.p12
 
       - name: Generate version.json
         run: |
@@ -41,7 +56,7 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "Holographic animated Voice Orb HUD, Home Screen Widget, Memory Vault UI, Morning Briefing & PC Remote Control"
+            "changelog": "Signed Release APK (consistent key for in-place Auto-OTA), Android 13-15 Restricted Settings helper & resilient APK downloader"
           }
           EOF
           cat version.json

@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -31,6 +32,7 @@ data class UpdateInfo(
 object UpdateManager {
 
     private const val VERSION_JSON_URL = "https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/version.json"
+    private const val APK_FALLBACK_URL = "https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk"
     private const val NOTIF_CHANNEL_ID = "dost_updates"
     private const val NOTIF_ID = 2042
     private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
@@ -46,20 +48,28 @@ object UpdateManager {
 
     fun getInstalledVersionName(ctx: Context): String {
         return try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.6"
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.8"
         } catch (_: Exception) {
-            "1.6"
+            "1.8"
         }
     }
 
-    private fun openFollowingRedirects(startUrl: String, maxHops: Int = 6): HttpURLConnection? {
+    private fun getUpdatesDir(ctx: Context): File {
+        val ext = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val dir = ext ?: File(ctx.cacheDir, "updates")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun openFollowingRedirects(startUrl: String, acceptHeader: String, maxHops: Int = 7): HttpURLConnection? {
         var currentUrl = startUrl
         repeat(maxHops) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 10000
-                readTimeout = 20000
-                setRequestProperty("User-Agent", "DostAI-Android-Updater/1.6")
+                connectTimeout = 15000
+                readTimeout = 30000
+                setRequestProperty("User-Agent", "DostAI-Android-Updater/1.8")
+                setRequestProperty("Accept", acceptHeader)
             }
             val code = conn.responseCode
             if (code in listOf(301, 302, 303, 307, 308)) {
@@ -115,37 +125,37 @@ object UpdateManager {
         ctx: Context,
         manual: Boolean,
         prefs: Prefs,
-        onStatus: (state: String, info: UpdateInfo?, progress: Int, apkFile: File?) -> Unit
+        onStatus: (state: String, info: UpdateInfo?, progress: Int, apkFile: File?, errMsg: String?) -> Unit
     ) {
         val now = System.currentTimeMillis()
         if (!manual && !prefs.autoUpdateEnabled) return
         if (!manual && (now - prefs.lastUpdateCheckMs) < AUTO_CHECK_INTERVAL_MS) {
-            val cachedDir = File(ctx.cacheDir, "updates")
+            val updatesDir = getUpdatesDir(ctx)
             val localVer = getInstalledVersionCode(ctx)
-            val cachedApk = cachedDir.listFiles()?.firstOrNull { f ->
+            val cachedApk = updatesDir.listFiles()?.firstOrNull { f ->
                 val m = Regex("DostAI-v(\\d+)\\.apk").find(f.name)
                 val vc = m?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-                vc > localVer && f.length() > 500_000L
+                vc > localVer && f.length() > 1_000_000L
             }
             if (cachedApk != null) {
                 val vc = Regex("DostAI-v(\\d+)\\.apk").find(cachedApk.name)?.groupValues?.get(1)?.toIntOrNull() ?: (localVer.toInt() + 1)
-                onStatus("ready", UpdateInfo(vc, "1.$vc", "", "Cached update ready to install"), 100, cachedApk)
+                onStatus("ready", UpdateInfo(vc, "1.$vc", APK_FALLBACK_URL, "Update ready to install cleanly in-place"), 100, cachedApk, null)
             }
             return
         }
 
         Thread {
             try {
-                if (manual) onStatus("checking", null, 0, null)
-                val conn = openFollowingRedirects(VERSION_JSON_URL) ?: run {
-                    onStatus("error", null, 0, null)
+                if (manual) onStatus("checking", null, 0, null, null)
+                val conn = openFollowingRedirects(VERSION_JSON_URL, "application/json, */*") ?: run {
+                    onStatus("error", null, 0, null, "Could not connect to GitHub Releases.")
                     return@Thread
                 }
                 val code = conn.responseCode
                 val raw = if (code in 200..299) conn.inputStream.bufferedReader().readText() else ""
                 conn.disconnect()
                 if (code !in 200..299 || raw.isBlank()) {
-                    onStatus("error", null, 0, null)
+                    onStatus("error", null, 0, null, "GitHub version check HTTP $code.")
                     return@Thread
                 }
 
@@ -153,38 +163,38 @@ object UpdateManager {
                 val json = JSONObject(raw)
                 val remoteCode = json.optInt("versionCode", 0)
                 val remoteName = json.optString("versionName", "$remoteCode")
-                val apkUrl = json.optString("apkUrl", "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk")
+                val apkUrl = json.optString("apkUrl", APK_FALLBACK_URL)
                 val changelog = json.optString("changelog", "New Dost.ai OS release available.")
                 val info = UpdateInfo(remoteCode, remoteName, apkUrl, changelog)
                 val localCode = getInstalledVersionCode(ctx)
 
                 if (remoteCode <= localCode) {
-                    onStatus("up_to_date", info, 0, null)
+                    onStatus("up_to_date", info, 0, null, null)
                     return@Thread
                 }
 
-                val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-                // Clean old cached APKs
+                val updatesDir = getUpdatesDir(ctx)
                 updatesDir.listFiles()?.forEach { old ->
                     if (!old.name.contains("v$remoteCode")) old.delete()
                 }
                 val targetApk = File(updatesDir, "DostAI-v$remoteCode.apk")
                 if (targetApk.exists() && targetApk.length() > 1_000_000L) {
                     postUpdateNotification(ctx, "✅ Dost.ai OS v$remoteName Ready", "$changelog — Tap to install")
-                    onStatus("ready", info, 100, targetApk)
+                    onStatus("ready", info, 100, targetApk, null)
                     return@Thread
                 }
 
-                postUpdateNotification(ctx, "🚀 Updating Dost.ai OS to v$remoteName", "Downloading update automatically...", 0)
-                onStatus("downloading", info, 0, null)
+                postUpdateNotification(ctx, "🚀 Updating Dost.ai OS to v$remoteName", "Downloading signed release...", 0)
+                onStatus("downloading", info, 0, null, null)
 
-                val dlConn = openFollowingRedirects(apkUrl) ?: run {
-                    onStatus("error", info, 0, null)
+                val dlConn = openFollowingRedirects(apkUrl, "application/octet-stream, */*") ?: run {
+                    onStatus("error", info, 0, null, "Download redirect limit or network failure.")
                     return@Thread
                 }
-                if (dlConn.responseCode !in 200..299) {
+                val dlCode = dlConn.responseCode
+                if (dlCode !in 200..299) {
                     dlConn.disconnect()
-                    onStatus("error", info, 0, null)
+                    onStatus("error", info, 0, null, "APK download failed (HTTP $dlCode).")
                     return@Thread
                 }
 
@@ -204,7 +214,7 @@ object UpdateManager {
                                 val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(1, 99)
                                 if (pct != lastPct && (pct - lastPct >= 8 || pct >= 95)) {
                                     lastPct = pct
-                                    onStatus("downloading", info, pct, null)
+                                    onStatus("downloading", info, pct, null, null)
                                     postUpdateNotification(ctx, "⏬ Downloading Dost.ai v$remoteName", "$pct% downloaded", pct)
                                 }
                             }
@@ -213,38 +223,48 @@ object UpdateManager {
                 }
                 dlConn.disconnect()
 
-                if (tempFile.length() < 500_000L) {
+                if (tempFile.length() < 1_000_000L) {
                     tempFile.delete()
-                    onStatus("error", info, 0, null)
+                    onStatus("error", info, 0, null, "Downloaded file was incomplete (${tempFile.length()} B).")
                     return@Thread
                 }
                 if (targetApk.exists()) targetApk.delete()
                 tempFile.renameTo(targetApk)
 
-                postUpdateNotification(ctx, "✅ Dost.ai OS v$remoteName Ready", "$changelog — Tap to install now!")
-                onStatus("ready", info, 100, targetApk)
-            } catch (_: Exception) {
-                onStatus("error", null, 0, null)
+                postUpdateNotification(ctx, "✅ Dost.ai OS v$remoteName Ready", "$changelog — Tap to install!")
+                onStatus("ready", info, 100, targetApk, null)
+            } catch (e: Exception) {
+                onStatus("error", null, 0, null, e.message ?: "Network error during update")
             }
         }.start()
     }
 
     fun installDownloadedApk(activity: Activity, apkFile: File): Boolean {
-        if (!apkFile.exists() || apkFile.length() < 500_000L) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${activity.packageName}")
-            )
-            activity.startActivity(permIntent)
-            return false
+        if (!apkFile.exists() || apkFile.length() < 1_000_000L) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${activity.packageName}")
+                )
+                activity.startActivity(permIntent)
+                return false
+            }
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(installIntent)
+            true
+        } catch (_: Exception) {
+            false
         }
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        activity.startActivity(installIntent)
-        return true
+    }
+
+    fun openBrowserDownload(activity: Activity) {
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(APK_FALLBACK_URL)))
+        } catch (_: Exception) {}
     }
 }

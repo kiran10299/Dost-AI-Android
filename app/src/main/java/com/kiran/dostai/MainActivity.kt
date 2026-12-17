@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvUpdateBody: TextView
     private lateinit var pbUpdateDownload: ProgressBar
     private lateinit var btnInstallUpdate: Button
+    private lateinit var btnBrowserDownload: Button
 
     private var pendingPermAction: Int = 0
     private var readyApkFile: File? = null
@@ -64,8 +65,9 @@ class MainActivity : AppCompatActivity() {
         tvUpdateBody = findViewById(R.id.tvUpdateBody)
         pbUpdateDownload = findViewById(R.id.pbUpdateDownload)
         btnInstallUpdate = findViewById(R.id.btnInstallUpdate)
+        btnBrowserDownload = findViewById(R.id.btnBrowserDownload)
 
-        tvAppVersion.text = "v${UpdateManager.getInstalledVersionName(this)} · AUTO-OTA"
+        tvAppVersion.text = "v${UpdateManager.getInstalledVersionName(this)} · SIGNED"
 
         val etEmail = findViewById<EditText>(R.id.etEmail).apply { setText(prefs.email) }
         val etPass = findViewById<EditText>(R.id.etPassphrase).apply { setText(prefs.passphrase) }
@@ -79,9 +81,14 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, checked -> prefs.autoUpdateEnabled = checked }
         }
 
+        findViewById<Button>(R.id.btnRestrictedSettings).setOnClickListener {
+            Toast.makeText(this, "Tap ⋮ (top-right) -> 'Allow restricted settings', then enable #1–#6!", Toast.LENGTH_LONG).show()
+            safeStartSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+
         findViewById<Button>(R.id.btnVolUpTrigger).setOnClickListener {
-            Toast.makeText(this, "Open 'Installed apps' -> enable 'Dost.ai Volume-Up Trigger'", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Toast.makeText(this, "If grayed out on Android 13–15, tap '0. Allow Restricted Settings' first!", Toast.LENGTH_LONG).show()
+            safeStartSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         btnToggleWake.setOnClickListener {
@@ -103,25 +110,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnSetDefaultAssist).setOnClickListener {
-            try {
-                startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-            } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            if (!safeStartSettings(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), fallbackToAppInfo = false)) {
+                safeStartSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
             }
         }
 
         findViewById<Button>(R.id.btnGrantOverlay).setOnClickListener {
-            val i = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            startActivity(i)
+            safeStartSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
 
         findViewById<Button>(R.id.btnIgnoreBattery).setOnClickListener {
-            val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-            startActivity(i)
+            safeStartSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
 
         findViewById<Button>(R.id.btnGrantWriteSettings).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            safeStartSettings(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
         }
 
         findViewById<Button>(R.id.btnGrantContactsCall).setOnClickListener {
@@ -181,6 +184,9 @@ class MainActivity : AppCompatActivity() {
             val file = readyApkFile ?: return@setOnClickListener
             triggerInstallFlow(file)
         }
+        btnBrowserDownload.setOnClickListener {
+            UpdateManager.openBrowserDownload(this)
+        }
 
         refreshStatus()
 
@@ -203,8 +209,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun safeStartSettings(intent: Intent, fallbackToAppInfo: Boolean = true): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            if (fallbackToAppInfo) {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Open Android Settings -> Apps -> Dost.ai to enable.", Toast.LENGTH_LONG).show()
+                }
+            }
+            false
+        }
+    }
+
     private fun runUpdateCheck(manual: Boolean) {
-        UpdateManager.checkForUpdate(this, manual, prefs) { state, info, progress, apkFile ->
+        UpdateManager.checkForUpdate(this, manual, prefs) { state, info, progress, apkFile, errMsg ->
             runOnUiThread {
                 when (state) {
                     "checking" -> {
@@ -214,11 +236,12 @@ class MainActivity : AppCompatActivity() {
                         pbUpdateDownload.visibility = View.VISIBLE
                         pbUpdateDownload.isIndeterminate = true
                         btnInstallUpdate.visibility = View.GONE
+                        btnBrowserDownload.visibility = View.GONE
                     }
                     "up_to_date" -> {
                         if (manual) {
                             layoutUpdateBanner.visibility = View.GONE
-                            Toast.makeText(this, "You are already on the latest Dost.ai v${info?.versionName ?: "1.6"}!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "You are already on the latest Dost.ai v${info?.versionName ?: "1.8"}!", Toast.LENGTH_SHORT).show()
                         }
                     }
                     "downloading" -> {
@@ -229,6 +252,7 @@ class MainActivity : AppCompatActivity() {
                         pbUpdateDownload.isIndeterminate = (progress == 0)
                         pbUpdateDownload.progress = progress
                         btnInstallUpdate.visibility = View.GONE
+                        btnBrowserDownload.visibility = View.GONE
                     }
                     "ready" -> {
                         readyApkFile = apkFile
@@ -237,6 +261,7 @@ class MainActivity : AppCompatActivity() {
                         tvUpdateBody.text = info?.changelog ?: "Tap Install Update Now to upgrade cleanly."
                         pbUpdateDownload.visibility = View.GONE
                         btnInstallUpdate.visibility = View.VISIBLE
+                        btnBrowserDownload.visibility = View.VISIBLE
                         if (!autoPromptedInstallThisSession && apkFile != null &&
                             (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
                         ) {
@@ -246,8 +271,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     "error" -> {
                         if (manual) {
-                            layoutUpdateBanner.visibility = View.GONE
-                            Toast.makeText(this, "Could not check updates right now. Check internet connection.", Toast.LENGTH_SHORT).show()
+                            layoutUpdateBanner.visibility = View.VISIBLE
+                            tvUpdateTitle.text = "⚠️ Auto-Download Needs Attention"
+                            tvUpdateBody.text = "${errMsg ?: "Could not auto-download APK."} Tap below to download cleanly via browser."
+                            pbUpdateDownload.visibility = View.GONE
+                            btnInstallUpdate.visibility = View.GONE
+                            btnBrowserDownload.visibility = View.VISIBLE
                         }
                     }
                 }

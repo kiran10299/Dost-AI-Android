@@ -52,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.7")
+                setRequestProperty("User-Agent", "DostAI-Android/1.8")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -438,7 +438,7 @@ object FleetAndAiClient {
                 connectTimeout = 9000
                 readTimeout = 9000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "DostAI-Android/1.7")
+                setRequestProperty("User-Agent", "DostAI-Android/1.8")
             }
             val payload = JSONObject().apply {
                 put("sync_action", "merge")

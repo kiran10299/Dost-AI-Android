@@ -2,7 +2,7 @@
 
 <div align="center">
 
-[![Download Latest APK](https://img.shields.io/badge/Download_APK-v1.7_Android-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)
+[![Download Latest APK](https://img.shields.io/badge/Download_APK-v1.8_Signed_Release-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)
 [![Build APK CI](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml/badge.svg)](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml)
 [![Launch Web OS](https://img.shields.io/badge/Web_OS-Dost.ai_Live-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://kiran10299.github.io/dost-ai.html)
 [![Kotlin Android](https://img.shields.io/badge/Kotlin-Android_8--14-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android)
@@ -50,10 +50,10 @@ flowchart LR
 
 ## Direct APK Download & 3-Step Setup
 
-1. **Install APK on Android (8.0+ / API 26–34):**  
-   Download the compiled release directly from GitHub Actions: **[DostAI-Assistant.apk (v1.7)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)** *(v1.6+ includes built-in Auto-OTA notifications & downloads for every future version)*.
-2. **Grant Assistant Permissions Inside App:**  
-   Open **Dost.ai OS** → tap **1. Enable Long-Press Volume Up Trigger** (Accessibility), **2. Set Default Digital Assistant**, **3. Overlay**, **4. Unrestricted Battery**, **5. Write Settings**, and **6. Contacts/Phone**.
+1. **Install Signed Release APK on Android (8.0+ / API 26–34):**  
+   Download **[DostAI-Assistant.apk (v1.8 Signed Release)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)** *(if upgrading from an older debug v1.x build, uninstall that debug app once first — every v1.8+ build uses the same persistent Release certificate for smooth in-place Auto-OTA)*.
+2. **Allow Restricted Settings Once (Android 13–15) & Grant Permissions:**  
+   Open **Dost.ai OS** → tap **0. Allow Restricted Settings** (tap `⋮` → **Allow restricted settings** in Android App Info), then enable **1. Vol-Up Hold**, **2. Default Assist**, **3. Overlay**, **4. Unrestricted**, **5. Brightness**, and **6. Contacts/Call**.
 3. **Link Your Multi-Device Fleet (`kiran10299.github.io` ↔ PC ↔ Phone):**  
    Enter your Account Email (`kiran10299@gmail.com`), Private Fleet Sync Passphrase, optional Groq/Gemini key, and your Cloudflare Worker URL → tap **Save Fleet & AI Settings** → tap **Sync Memories with PC & Web**.
 
