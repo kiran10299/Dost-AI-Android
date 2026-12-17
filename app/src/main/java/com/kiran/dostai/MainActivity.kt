@@ -55,7 +55,7 @@ class MainActivity : AppCompatActivity() {
         tvAppVersion = findViewById(R.id.tvAppVersion)
         btnToggleWake = findViewById(R.id.btnToggleWake)
         tvTopicInfo = findViewById(R.id.tvTopicInfo)
-        tvMemoryVaultList = findViewById(R.id.tvMemoryVaultList).apply {
+        tvMemoryVaultList = findViewById<TextView>(R.id.tvMemoryVaultList).apply {
             movementMethod = android.text.method.ScrollingMovementMethod()
         }
 

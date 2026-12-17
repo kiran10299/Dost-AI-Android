@@ -59,7 +59,7 @@ class AssistActivity : AppCompatActivity() {
         voiceOrbView = findViewById(R.id.voiceOrbView)
         pbVoice = findViewById(R.id.pbVoiceLevel)
         etCommand = findViewById(R.id.etAssistCommand)
-        tvReply = findViewById(R.id.tvAssistReply).apply {
+        tvReply = findViewById<TextView>(R.id.tvAssistReply).apply {
             movementMethod = ScrollingMovementMethod()
         }
 
