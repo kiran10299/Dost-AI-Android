@@ -32,15 +32,31 @@ jobs:
       - name: Copy DostAI-Assistant.apk
         run: cp app/build/outputs/apk/debug/app-debug.apk DostAI-Assistant.apk
 
+      - name: Generate version.json
+        run: |
+          VCODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n1)
+          VNAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
+          cat <<EOF > version.json
+          {
+            "versionCode": ${VCODE},
+            "versionName": "${VNAME}",
+            "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
+            "changelog": "Dark-glass UI redesign, status chips, pre-linked Cloudflare Worker & automatic in-app OTA updater"
+          }
+          EOF
+          cat version.json
+
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DostAI-Assistant
           path: DostAI-Assistant.apk
 
-      - name: Publish Release with DostAI-Assistant.apk
+      - name: Publish Release with DostAI-Assistant.apk & version.json
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: DostAI-Assistant Latest Build
-          files: DostAI-Assistant.apk
+          files: |
+            DostAI-Assistant.apk
+            version.json

@@ -2,7 +2,7 @@
 
 <div align="center">
 
-[![Download Latest APK](https://img.shields.io/badge/Download_APK-v1.5_Android-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)
+[![Download Latest APK](https://img.shields.io/badge/Download_APK-v1.6_Android-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)
 [![Build APK CI](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml/badge.svg)](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml)
 [![Launch Web OS](https://img.shields.io/badge/Web_OS-Dost.ai_Live-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://kiran10299.github.io/dost-ai.html)
 [![Kotlin Android](https://img.shields.io/badge/Kotlin-Android_8--14-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android)
@@ -36,7 +36,8 @@ flowchart LR
 
 | Module | What It Does | Example Voice / Tap Commands |
 | :--- | :--- | :--- |
-| **Native Triggers** | Registers as Android **Default Digital Assistant** (`VoiceInteractionService`), **Quick Settings Tile**, floating overlay (`AssistActivity`), and **Long-Press Volume Up (`520ms`)** Accessibility trigger with silent audio-focus management. | Hold Power / Swipe Corner / Hold Vol-Up / Say *"Hey Dost"* |
+| **Auto-OTA & Dark-Glass UI** | Automatically checks GitHub Releases `version.json` on app open, shows an Android update notification, downloads the new APK in the background, and launches the installer (`FileProvider` + `REQUEST_INSTALL_PACKAGES`). | Automatic on app open (`🔄 Check Update`) |
+| **Native Triggers** | Registers as Android **Default Digital Assistant** (`VoiceInteractionService`), **Quick Settings Tile**, floating dark-glass overlay (`AssistActivity`), and **Long-Press Volume Up (`520ms`)** Accessibility trigger with silent audio-focus management. | Hold Power / Swipe Corner / Hold Vol-Up / Say *"Hey Dost"* |
 | **App-First OTT Launcher** | Checks installed native Android packages (`Netflix`, `Amazon Prime Video`, `YouTube`, `JioHotstar`, `Disney+`, `SonyLIV`, `ZEE5`, `Spotify`, `WhatsApp`, `Telegram`) before falling back cleanly to browser search/playback. Resolves YouTube `watch?v=...` directly. | *"Open Netflix and play India's Got Latent"* · *"Play lo-fi on YouTube"* |
 | **Hardware & Settings Control** | Hands-free system settings control including lock screen via Accessibility, alarms (`9 p.m.` / `07:30`), countdown timers, brightness `%`, volume `%`, silent/vibrate/ring, torch, Wi-Fi/Bluetooth/Battery panels, and recursive-descent math. | *"Set alarm at 9 pm"* · *"Reduce brightness to 30%"* · *"Lock my phone"* |
 | **Contacts, Calls & Email** | Looks up device contacts cleanly to place phone calls, start WhatsApp chats/calls, compose Gmail/Email drafts, and announce on Google Home / Nest speakers via Home Assistant TTS or Spotify Connect. | *"Call Mom"* · *"Email Rahul about meeting"* · *"Play chill mix on Google Home"* |
@@ -48,7 +49,7 @@ flowchart LR
 ## Direct APK Download & 3-Step Setup
 
 1. **Install APK on Android (8.0+ / API 26–34):**  
-   Download the compiled release directly from GitHub Actions: **[DostAI-Assistant.apk (v1.5)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)**.
+   Download the compiled release directly from GitHub Actions: **[DostAI-Assistant.apk (v1.6)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)** *(v1.6+ includes built-in Auto-OTA notifications & downloads for every future version)*.
 2. **Grant Assistant Permissions Inside App:**  
    Open **Dost.ai OS** → tap **1. Enable Long-Press Volume Up Trigger** (Accessibility), **2. Set Default Digital Assistant**, **3. Overlay**, **4. Unrestricted Battery**, **5. Write Settings**, and **6. Contacts/Phone**.
 3. **Link Your Multi-Device Fleet (`kiran10299.github.io` ↔ PC ↔ Phone):**  

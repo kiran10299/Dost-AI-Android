@@ -1,0 +1,250 @@
+package com.kiran.dostai
+
+import android.Manifest
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class UpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val changelog: String
+)
+
+object UpdateManager {
+
+    private const val VERSION_JSON_URL = "https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/version.json"
+    private const val NOTIF_CHANNEL_ID = "dost_updates"
+    private const val NOTIF_ID = 2042
+    private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
+
+    fun getInstalledVersionCode(ctx: Context): Long {
+        return try {
+            val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            PackageInfoCompat.getLongVersionCode(pi)
+        } catch (_: Exception) {
+            1L
+        }
+    }
+
+    fun getInstalledVersionName(ctx: Context): String {
+        return try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.6"
+        } catch (_: Exception) {
+            "1.6"
+        }
+    }
+
+    private fun openFollowingRedirects(startUrl: String, maxHops: Int = 6): HttpURLConnection? {
+        var currentUrl = startUrl
+        repeat(maxHops) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 10000
+                readTimeout = 20000
+                setRequestProperty("User-Agent", "DostAI-Android-Updater/1.6")
+            }
+            val code = conn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) return null
+                currentUrl = URL(URL(currentUrl), loc).toString()
+            } else {
+                return conn
+            }
+        }
+        return null
+    }
+
+    private fun postUpdateNotification(ctx: Context, title: String, text: String, progress: Int = -1) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(NOTIF_CHANNEL_ID, "Dost.ai App Updates", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(ch)
+        }
+        val tapIntent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(
+            ctx,
+            0,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(ctx, NOTIF_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_dost_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(progress < 0)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+
+        if (progress in 0..99) {
+            builder.setProgress(100, progress, progress == 0)
+            builder.setOngoing(true)
+        } else {
+            builder.setProgress(0, 0, false)
+            builder.setOngoing(false)
+        }
+        nm.notify(NOTIF_ID, builder.build())
+    }
+
+    fun checkForUpdate(
+        ctx: Context,
+        manual: Boolean,
+        prefs: Prefs,
+        onStatus: (state: String, info: UpdateInfo?, progress: Int, apkFile: File?) -> Unit
+    ) {
+        val now = System.currentTimeMillis()
+        if (!manual && !prefs.autoUpdateEnabled) return
+        if (!manual && (now - prefs.lastUpdateCheckMs) < AUTO_CHECK_INTERVAL_MS) {
+            val cachedDir = File(ctx.cacheDir, "updates")
+            val localVer = getInstalledVersionCode(ctx)
+            val cachedApk = cachedDir.listFiles()?.firstOrNull { f ->
+                val m = Regex("DostAI-v(\\d+)\\.apk").find(f.name)
+                val vc = m?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                vc > localVer && f.length() > 500_000L
+            }
+            if (cachedApk != null) {
+                val vc = Regex("DostAI-v(\\d+)\\.apk").find(cachedApk.name)?.groupValues?.get(1)?.toIntOrNull() ?: (localVer.toInt() + 1)
+                onStatus("ready", UpdateInfo(vc, "1.$vc", "", "Cached update ready to install"), 100, cachedApk)
+            }
+            return
+        }
+
+        Thread {
+            try {
+                if (manual) onStatus("checking", null, 0, null)
+                val conn = openFollowingRedirects(VERSION_JSON_URL) ?: run {
+                    onStatus("error", null, 0, null)
+                    return@Thread
+                }
+                val code = conn.responseCode
+                val raw = if (code in 200..299) conn.inputStream.bufferedReader().readText() else ""
+                conn.disconnect()
+                if (code !in 200..299 || raw.isBlank()) {
+                    onStatus("error", null, 0, null)
+                    return@Thread
+                }
+
+                prefs.lastUpdateCheckMs = System.currentTimeMillis()
+                val json = JSONObject(raw)
+                val remoteCode = json.optInt("versionCode", 0)
+                val remoteName = json.optString("versionName", "$remoteCode")
+                val apkUrl = json.optString("apkUrl", "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk")
+                val changelog = json.optString("changelog", "New Dost.ai OS release available.")
+                val info = UpdateInfo(remoteCode, remoteName, apkUrl, changelog)
+                val localCode = getInstalledVersionCode(ctx)
+
+                if (remoteCode <= localCode) {
+                    onStatus("up_to_date", info, 0, null)
+                    return@Thread
+                }
+
+                val updatesDir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+                // Clean old cached APKs
+                updatesDir.listFiles()?.forEach { old ->
+                    if (!old.name.contains("v$remoteCode")) old.delete()
+                }
+                val targetApk = File(updatesDir, "DostAI-v$remoteCode.apk")
+                if (targetApk.exists() && targetApk.length() > 1_000_000L) {
+                    postUpdateNotification(ctx, "✅ Dost.ai OS v$remoteName Ready", "$changelog — Tap to install")
+                    onStatus("ready", info, 100, targetApk)
+                    return@Thread
+                }
+
+                postUpdateNotification(ctx, "🚀 Updating Dost.ai OS to v$remoteName", "Downloading update automatically...", 0)
+                onStatus("downloading", info, 0, null)
+
+                val dlConn = openFollowingRedirects(apkUrl) ?: run {
+                    onStatus("error", info, 0, null)
+                    return@Thread
+                }
+                if (dlConn.responseCode !in 200..299) {
+                    dlConn.disconnect()
+                    onStatus("error", info, 0, null)
+                    return@Thread
+                }
+
+                val totalBytes = dlConn.contentLengthLong
+                val tempFile = File(updatesDir, "DostAI-v$remoteCode.tmp")
+                var downloaded = 0L
+                var lastPct = -1
+                dlConn.inputStream.use { input ->
+                    FileOutputStream(tempFile).use { out ->
+                        val buf = ByteArray(16384)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0) {
+                                val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(1, 99)
+                                if (pct != lastPct && (pct - lastPct >= 8 || pct >= 95)) {
+                                    lastPct = pct
+                                    onStatus("downloading", info, pct, null)
+                                    postUpdateNotification(ctx, "⏬ Downloading Dost.ai v$remoteName", "$pct% downloaded", pct)
+                                }
+                            }
+                        }
+                    }
+                }
+                dlConn.disconnect()
+
+                if (tempFile.length() < 500_000L) {
+                    tempFile.delete()
+                    onStatus("error", info, 0, null)
+                    return@Thread
+                }
+                if (targetApk.exists()) targetApk.delete()
+                tempFile.renameTo(targetApk)
+
+                postUpdateNotification(ctx, "✅ Dost.ai OS v$remoteName Ready", "$changelog — Tap to install now!")
+                onStatus("ready", info, 100, targetApk)
+            } catch (_: Exception) {
+                onStatus("error", null, 0, null)
+            }
+        }.start()
+    }
+
+    fun installDownloadedApk(activity: Activity, apkFile: File): Boolean {
+        if (!apkFile.exists() || apkFile.length() < 500_000L) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${activity.packageName}")
+            )
+            activity.startActivity(permIntent)
+            return false
+        }
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(installIntent)
+        return true
+    }
+}

@@ -2,197 +2,497 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#04060E"
+    android:background="#040712"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="18dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="DOST.AI OS"
-            android:textColor="#38BDF8"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="Native Android Digital Assistant &amp; Multi-Device Fleet"
-            android:textColor="#94A3B8"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvWakeStatus"
+        <!-- HERO HEADER CARD -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_popup_card"
-            android:padding="14dp"
-            android:text="Status: Standby"
-            android:textColor="#34D399"
-            android:textSize="13sp" />
+            android:background="@drawable/bg_hero_header"
+            android:orientation="vertical"
+            android:padding="18dp">
 
-        <Button
-            android:id="@+id/btnVolUpTrigger"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="DOST.AI OS"
+                        android:textColor="#F8FAFC"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Multi-Device Personal AI · Android + Web + Edge KV"
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAppVersion"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_pill"
+                    android:paddingLeft="12dp"
+                    android:paddingTop="5dp"
+                    android:paddingRight="12dp"
+                    android:paddingBottom="5dp"
+                    android:text="v1.6 · AUTO-OTA"
+                    android:textColor="#34D399"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="10dp"
+                android:background="#1E3558" />
+
+            <TextView
+                android:id="@+id/tvWakeStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="4dp"
+                android:text="Status: Standby"
+                android:textColor="#BAE6FD"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+
+        <!-- AUTO-UPDATE BANNER (VISIBLE AUTOMATICALLY WHEN UPDATE FOUND) -->
+        <LinearLayout
+            android:id="@+id/layoutUpdateBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="🔊 1. Enable Long-Press Volume Up Trigger (0 Beep)" />
+            android:background="@drawable/bg_update_banner"
+            android:orientation="vertical"
+            android:padding="15dp"
+            android:visibility="gone">
 
-        <Button
-            android:id="@+id/btnToggleWake"
+            <TextView
+                android:id="@+id/tvUpdateTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🚀 Update Available"
+                android:textColor="#6EE7B7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvUpdateBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Preparing download..."
+                android:textColor="#CBD5E1"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/pbUpdateDownload"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="5dp"
+                android:layout_marginTop="8dp"
+                android:max="100"
+                android:progress="0"
+                android:progressTint="#34D399" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnInstallUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_emerald"
+                android:text="⬇ Install Update Now"
+                android:textAllCaps="false"
+                android:textColor="#04101C"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- PRIMARY QUICK ACTION DUO -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="▶ Start Call-Safe &quot;Hey Dost&quot; Listener" />
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnLaunchPopup"
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnLaunchPopup"
+                android:layout_width="0dp"
+                android:layout_height="50dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_primary"
+                android:text="⚡ Voice HUD"
+                android:textAllCaps="false"
+                android:textColor="#040B1A"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnSyncCloud"
+                android:layout_width="0dp"
+                android:layout_height="50dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_emerald"
+                android:text="☁️ Sync Vault"
+                android:textAllCaps="false"
+                android:textColor="#04101C"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- VOICE ENGINE & SYSTEM PERMISSIONS CARD -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="⚡ Test Voice Popup Now" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_glass_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnSetDefaultAssist"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="VOICE ENGINE &amp; SYSTEM TRIGGERS"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnToggleWake"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_btn_glass"
+                android:text="▶ Start Call-Safe &quot;Hey Dost&quot; Listener"
+                android:textAllCaps="false"
+                android:textColor="#E2E8F0"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <!-- 2-COLUMN PERMISSION GRID -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnVolUpTrigger"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="🔊 1. Vol-Up Hold"
+                    android:textAllCaps="false"
+                    android:textColor="#BAE6FD"
+                    android:textSize="12sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSetDefaultAssist"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="✨ 2. Default Assist"
+                    android:textAllCaps="false"
+                    android:textColor="#BAE6FD"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnGrantOverlay"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="🪟 3. Overlay"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnIgnoreBattery"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="🔋 4. Unrestricted"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnGrantWriteSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="☀️ 5. Brightness"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnGrantContactsCall"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="📞 6. Contacts/Call"
+                    android:textAllCaps="false"
+                    android:textColor="#CBD5E1"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- FLEET, CLOUD EDGE & AUTO-UPDATE SETTINGS CARD -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="2. Set Dost.ai as Default Digital Assistant" />
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_glass_card"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnGrantOverlay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="3. Allow Display Over Other Apps" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="CLOUDFLARE EDGE · FLEET · AUTO-UPDATE"
+                android:textColor="#38BDF8"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnIgnoreBattery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="4. Disable Battery Restriction (Unrestricted)" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Fleet Account Email"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
-        <Button
-            android:id="@+id/btnGrantWriteSettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="5. Allow Modify System Settings (Brightness)" />
+            <EditText
+                android:id="@+id/etEmail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="kiran10299@gmail.com"
+                android:inputType="textEmailAddress"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/btnGrantContactsCall"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="6. Allow Contacts &amp; Phone (Call / WhatsApp / Email)" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Private Fleet / Cloud Sync PIN (DOST_SYNC_PIN)"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="MULTI-DEVICE FLEET &amp; AI SETTINGS"
-            android:textColor="#38BDF8"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            <EditText
+                android:id="@+id/etPassphrase"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="Your secret passphrase"
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="14sp" />
 
-        <EditText
-            android:id="@+id/etEmail"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Account Email (kiran10299@gmail.com)"
-            android:inputType="textEmailAddress"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Cloudflare Worker Proxy URL (Pre-linked)"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
-        <EditText
-            android:id="@+id/etPassphrase"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Private Fleet Sync Passphrase"
-            android:inputType="textPassword"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <EditText
+                android:id="@+id/etWorkerUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="https://dost-ai-proxy.kiran10299.workers.dev"
+                android:inputType="textUri"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="13.5sp" />
 
-        <EditText
-            android:id="@+id/etApiKey"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Optional Groq (gsk_...) or Gemini (AIza...) Key"
-            android:inputType="textPassword"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Optional Direct AI Key (Groq / Gemini Override)"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
-        <EditText
-            android:id="@+id/etWorkerUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Optional Cloudflare Worker URL (Spotify + AI)"
-            android:inputType="textUri"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <EditText
+                android:id="@+id/etApiKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="Optional gsk_... or AIza..."
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="14sp" />
 
-        <EditText
-            android:id="@+id/etSpeakerName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Google Home / Nest Speaker Name (e.g. Google Home)"
-            android:inputType="text"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Google Home / Nest Speaker &amp; Home Assistant"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
 
-        <EditText
-            android:id="@+id/etHaUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Optional Home Assistant URL (Google Dot Voice)"
-            android:inputType="textUri"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <EditText
+                android:id="@+id/etSpeakerName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="Google Home / Nest Speaker Name"
+                android:inputType="text"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="14sp" />
 
-        <EditText
-            android:id="@+id/etHaToken"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:hint="Optional Home Assistant Long-Lived Token"
-            android:inputType="textPassword"
-            android:textColor="#F8FAFC"
-            android:textColorHint="#64748B" />
+            <EditText
+                android:id="@+id/etHaUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="Optional Home Assistant URL"
+                android:inputType="textUri"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="13.5sp" />
 
-        <Button
-            android:id="@+id/btnSaveSettings"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="💾 Save Fleet &amp; AI Settings" />
+            <EditText
+                android:id="@+id/etHaToken"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_input_field"
+                android:hint="Optional Home Assistant Long-Lived Token"
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:textColor="#F8FAFC"
+                android:textColorHint="#475569"
+                android:textSize="13.5sp" />
 
-        <Button
-            android:id="@+id/btnSyncCloud"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="☁️ Sync Memories with PC &amp; Web" />
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swAutoUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:checked="true"
+                android:text="Auto-notify &amp; download new APK updates on open"
+                android:textColor="#CBD5E1"
+                android:textSize="12.5sp" />
 
-        <TextView
-            android:id="@+id/tvTopicInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:textColor="#94A3B8"
-            android:textSize="12sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSaveSettings"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_primary"
+                    android:text="💾 Save Settings"
+                    android:textAllCaps="false"
+                    android:textColor="#040B1A"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnCheckUpdate"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_glass"
+                    android:text="🔄 Check Update"
+                    android:textAllCaps="false"
+                    android:textColor="#7DD3FC"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvTopicInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_input_field"
+                android:padding="10dp"
+                android:textColor="#94A3B8"
+                android:textSize="11.5sp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

@@ -8,21 +8,37 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
     private lateinit var tvWakeStatus: TextView
+    private lateinit var tvAppVersion: TextView
     private lateinit var btnToggleWake: Button
     private lateinit var tvTopicInfo: TextView
+
+    private lateinit var layoutUpdateBanner: LinearLayout
+    private lateinit var tvUpdateTitle: TextView
+    private lateinit var tvUpdateBody: TextView
+    private lateinit var pbUpdateDownload: ProgressBar
+    private lateinit var btnInstallUpdate: Button
+
     private var pendingPermAction: Int = 0
+    private var readyApkFile: File? = null
+    private var pendingInstallFile: File? = null
+    private var autoPromptedInstallThisSession = false
 
     companion object {
         private const val PERM_ACTION_START_WAKE = 1
@@ -35,8 +51,17 @@ class MainActivity : AppCompatActivity() {
 
         prefs = Prefs(this)
         tvWakeStatus = findViewById(R.id.tvWakeStatus)
+        tvAppVersion = findViewById(R.id.tvAppVersion)
         btnToggleWake = findViewById(R.id.btnToggleWake)
         tvTopicInfo = findViewById(R.id.tvTopicInfo)
+
+        layoutUpdateBanner = findViewById(R.id.layoutUpdateBanner)
+        tvUpdateTitle = findViewById(R.id.tvUpdateTitle)
+        tvUpdateBody = findViewById(R.id.tvUpdateBody)
+        pbUpdateDownload = findViewById(R.id.pbUpdateDownload)
+        btnInstallUpdate = findViewById(R.id.btnInstallUpdate)
+
+        tvAppVersion.text = "v${UpdateManager.getInstalledVersionName(this)} · AUTO-OTA"
 
         val etEmail = findViewById<EditText>(R.id.etEmail).apply { setText(prefs.email) }
         val etPass = findViewById<EditText>(R.id.etPassphrase).apply { setText(prefs.passphrase) }
@@ -45,6 +70,10 @@ class MainActivity : AppCompatActivity() {
         val etSpeaker = findViewById<EditText>(R.id.etSpeakerName).apply { setText(prefs.defaultSpeakerName) }
         val etHaUrl = findViewById<EditText>(R.id.etHaUrl).apply { setText(prefs.homeAssistantUrl) }
         val etHaToken = findViewById<EditText>(R.id.etHaToken).apply { setText(prefs.homeAssistantToken) }
+        val swAutoUpdate = findViewById<SwitchCompat>(R.id.swAutoUpdate).apply {
+            isChecked = prefs.autoUpdateEnabled
+            setOnCheckedChangeListener { _, checked -> prefs.autoUpdateEnabled = checked }
+        }
 
         findViewById<Button>(R.id.btnVolUpTrigger).setOnClickListener {
             Toast.makeText(this, "Open 'Installed apps' -> enable 'Dost.ai Volume-Up Trigger'", Toast.LENGTH_LONG).show()
@@ -103,8 +132,9 @@ class MainActivity : AppCompatActivity() {
             prefs.defaultSpeakerName = etSpeaker.text.toString()
             prefs.homeAssistantUrl = etHaUrl.text.toString()
             prefs.homeAssistantToken = etHaToken.text.toString()
+            prefs.autoUpdateEnabled = swAutoUpdate.isChecked
             refreshStatus()
-            Toast.makeText(this, "Saved Fleet, Google Home & AI settings!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved Fleet, Cloud AI & OTA settings!", Toast.LENGTH_SHORT).show()
         }
 
         findViewById<Button>(R.id.btnSyncCloud).setOnClickListener {
@@ -121,12 +151,94 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
 
+        findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
+            runUpdateCheck(manual = true)
+        }
+
+        btnInstallUpdate.setOnClickListener {
+            val file = readyApkFile ?: return@setOnClickListener
+            triggerInstallFlow(file)
+        }
+
         refreshStatus()
+
+        // Auto-sync memories silently on open when passphrase is configured
+        FleetAndAiClient.syncMemoryVaultAsync(this, prefs)
+
+        // Automatically check & download newer GitHub Releases APK on open
+        if (prefs.autoUpdateEnabled) {
+            runUpdateCheck(manual = false)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        val pending = pendingInstallFile
+        if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            pendingInstallFile = null
+            UpdateManager.installDownloadedApk(this, pending)
+        }
+    }
+
+    private fun runUpdateCheck(manual: Boolean) {
+        UpdateManager.checkForUpdate(this, manual, prefs) { state, info, progress, apkFile ->
+            runOnUiThread {
+                when (state) {
+                    "checking" -> {
+                        layoutUpdateBanner.visibility = View.VISIBLE
+                        tvUpdateTitle.text = "🔎 Checking for Dost.ai Updates..."
+                        tvUpdateBody.text = "Contacting GitHub Releases..."
+                        pbUpdateDownload.visibility = View.VISIBLE
+                        pbUpdateDownload.isIndeterminate = true
+                        btnInstallUpdate.visibility = View.GONE
+                    }
+                    "up_to_date" -> {
+                        if (manual) {
+                            layoutUpdateBanner.visibility = View.GONE
+                            Toast.makeText(this, "You are already on the latest Dost.ai v${info?.versionName ?: "1.6"}!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    "downloading" -> {
+                        layoutUpdateBanner.visibility = View.VISIBLE
+                        tvUpdateTitle.text = "🚀 Updating Dost.ai OS to v${info?.versionName ?: "Latest"}"
+                        tvUpdateBody.text = if (progress > 0) "Auto-downloading update: $progress% — ${info?.changelog ?: ""}" else "Starting background download..."
+                        pbUpdateDownload.visibility = View.VISIBLE
+                        pbUpdateDownload.isIndeterminate = (progress == 0)
+                        pbUpdateDownload.progress = progress
+                        btnInstallUpdate.visibility = View.GONE
+                    }
+                    "ready" -> {
+                        readyApkFile = apkFile
+                        layoutUpdateBanner.visibility = View.VISIBLE
+                        tvUpdateTitle.text = "✅ Update v${info?.versionName ?: "Latest"} Downloaded & Ready"
+                        tvUpdateBody.text = info?.changelog ?: "Tap Install Update Now to upgrade cleanly."
+                        pbUpdateDownload.visibility = View.GONE
+                        btnInstallUpdate.visibility = View.VISIBLE
+                        if (!autoPromptedInstallThisSession && apkFile != null &&
+                            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+                        ) {
+                            autoPromptedInstallThisSession = true
+                            triggerInstallFlow(apkFile)
+                        }
+                    }
+                    "error" -> {
+                        if (manual) {
+                            layoutUpdateBanner.visibility = View.GONE
+                            Toast.makeText(this, "Could not check updates right now. Check internet connection.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerInstallFlow(file: File) {
+        val launched = UpdateManager.installDownloadedApk(this, file)
+        if (!launched) {
+            pendingInstallFile = file
+            Toast.makeText(this, "Toggle 'Allow from this source' ON once so Dost.ai can auto-install updates!", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun startWakeServiceNow() {
@@ -181,17 +293,18 @@ class MainActivity : AppCompatActivity() {
         val volOk = VolumeKeyAccessibilityService.isServiceConnected
         val active = WakeWordService.isRunning || prefs.wakeEnabled
         val memCnt = SelfLearningMemory.getMemoryCount(this)
+        val otaPermOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
         tvWakeStatus.text = buildString {
-            append("🔊 Vol-Up Hold & Lock Screen: ${if (volOk) "ENABLED ✅" else "Tap #1 below"}\n")
-            append(if (active) "🎙️ Call-Safe & Battery-Saver Listener: ACTIVE\n" else "🎙️ Background Listener: OFF\n")
-            append("Overlay: ${if (overlayOk) "OK" else "#3"} · Brightness: ${if (writeOk) "OK" else "#5"} · Contacts: ${if (contactsOk) "OK" else "#6"} · Battery: ${if (battOk) "OK" else "#4"}\n")
-            append("🧠 Self-Learning Memories Saved: $memCnt")
+            append(if (volOk) "✅ Vol-Up Trigger: ACTIVE  " else "⚠️ Vol-Up Trigger: Tap #1  ")
+            append(if (active) "· 🎙️ Listener: ACTIVE\n" else "· 🎙️ Listener: STANDBY\n")
+            append("Overlay: ${if (overlayOk) "OK" else "#3"} · Bright: ${if (writeOk) "OK" else "#5"} · Contacts: ${if (contactsOk) "OK" else "#6"} · Batt: ${if (battOk) "OK" else "#4"}\n")
+            append("🧠 Memories: $memCnt · Auto-OTA: ${if (otaPermOk) "READY ✅" else "Grant on first update"}")
         }
         btnToggleWake.text = if (active) "⏹ Stop Background Listener" else "▶ Start Call-Safe \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {
-            "Linked Fleet Channel: ${FleetAndAiClient.deriveFleetTopic(prefs.email, prefs.passphrase)}"
+            "Linked Fleet Channel: ${FleetAndAiClient.deriveFleetTopic(prefs.email, prefs.passphrase)}\nCloud Worker: ${prefs.workerUrl}"
         } else {
-            "Enter your Fleet Sync Passphrase above to sync ${prefs.email} with your PC."
+            "Enter your DOST_SYNC_PIN passphrase above to sync ${prefs.email} with PC & Web."
         }
     }
 }
