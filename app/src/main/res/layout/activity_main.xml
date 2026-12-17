@@ -57,7 +57,7 @@
                     android:paddingTop="5dp"
                     android:paddingRight="12dp"
                     android:paddingBottom="5dp"
-                    android:text="DOST.AI v1.8"
+                    android:text="DOST.AI v1.9"
                     android:textColor="#34D399"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -176,6 +176,40 @@
                 android:textAllCaps="false"
                 android:textColor="#04101C"
                 android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- VISION CAMERA + DOST.AI WEB OS LINK DUO -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnVisionCamera"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_glass"
+                android:text="📷 Vision Camera"
+                android:textAllCaps="false"
+                android:textColor="#BAE6FD"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnOpenDostWeb"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_glass"
+                android:text="🌐 Dost.ai Web OS"
+                android:textAllCaps="false"
+                android:textColor="#6EE7B7"
+                android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

@@ -32,17 +32,25 @@
                 android:paddingTop="4dp"
                 android:paddingRight="10dp"
                 android:paddingBottom="4dp"
-                android:text="DOST.AI v1.8"
+                android:text="DOST.AI v1.9"
                 android:textColor="#6EE7B7"
                 android:textSize="10.5sp"
                 android:textStyle="bold" />
 
-            <View
-                android:layout_width="42dp"
-                android:layout_height="4dp"
-                android:layout_marginStart="42dp"
-                android:layout_weight="0"
-                android:background="#334155" />
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnAssistWebOs"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_chip_pill"
+                android:minWidth="0dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="🌐 Web"
+                android:textAllCaps="false"
+                android:textColor="#7DD3FC"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
 
             <View
                 android:layout_width="0dp"
@@ -88,6 +96,18 @@
             android:max="100"
             android:progress="0"
             android:progressTint="#34D399" />
+
+        <!-- OPTIONAL CAPTURED CAMERA PHOTO PREVIEW -->
+        <ImageView
+            android:id="@+id/ivAssistPreview"
+            android:layout_width="match_parent"
+            android:layout_height="130dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_input_field"
+            android:contentDescription="Captured camera preview"
+            android:padding="4dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
 
         <!-- CONVERSATION REPLY CARD -->
         <TextView
@@ -212,10 +232,22 @@
                 android:textSize="14.5sp" />
 
             <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnAssistMic"
-                android:layout_width="46dp"
+                android:id="@+id/btnAssistCamera"
+                android:layout_width="44dp"
                 android:layout_height="46dp"
-                android:layout_marginEnd="7dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_btn_glass"
+                android:minWidth="0dp"
+                android:padding="0dp"
+                android:text="📷"
+                android:textAllCaps="false"
+                android:textSize="17sp" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnAssistMic"
+                android:layout_width="44dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/bg_btn_glass"
                 android:minWidth="0dp"
                 android:padding="0dp"

@@ -143,6 +143,15 @@ object AppCommandRouter {
         if (Regex("^(?:edge|microsoft\\s+edge)\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)) {
             return ParsedCommand("edge", "Edge", "open", "", "https://www.bing.com", "edge", target, false, listOf("com.microsoft.emmx"))
         }
+        if (Regex("^(?:dost(?:\\.ai)?\\s*(?:web|os|site|page)|my\\s*dost)\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)) {
+            return ParsedCommand("dost_web", "Dost.ai Web OS", "open", "", "https://kiran10299.github.io/dost-ai.html", browser, target, false, emptyList())
+        }
+        if (Regex("^(?:my\\s+)?portfolio\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)) {
+            return ParsedCommand("portfolio", "Kiran's Portfolio", "open", "", "https://kiran10299.github.io/", browser, target, false, emptyList())
+        }
+        if (Regex("^(?:my\\s+|14\\s+)?labs\\b", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)) {
+            return ParsedCommand("labs", "14 Interactive Labs", "open", "", "https://kiran10299.github.io/labs.html", browser, target, false, emptyList())
+        }
 
         if (Regex("^(?:open|launch)\\s+", RegexOption.IGNORE_CASE).containsMatchIn(raw)) {
             val genericName = cleaned.trim()

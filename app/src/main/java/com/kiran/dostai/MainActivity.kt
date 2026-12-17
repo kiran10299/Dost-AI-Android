@@ -109,6 +109,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<Button>(R.id.btnVisionCamera).setOnClickListener {
+            startActivity(Intent(this, AssistActivity::class.java).putExtra("launch_camera", true))
+        }
+
+        findViewById<Button>(R.id.btnOpenDostWeb).setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://kiran10299.github.io/dost-ai.html")))
+        }
+
         findViewById<Button>(R.id.btnSetDefaultAssist).setOnClickListener {
             if (!safeStartSettings(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), fallbackToAppInfo = false)) {
                 safeStartSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))

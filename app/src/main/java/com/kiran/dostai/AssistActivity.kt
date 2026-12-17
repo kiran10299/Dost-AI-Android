@@ -3,7 +3,10 @@ package com.kiran.dostai
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,17 +17,24 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.text.method.ScrollingMovementMethod
+import android.util.Base64
+import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -36,6 +46,7 @@ class AssistActivity : AppCompatActivity() {
     private lateinit var pbVoice: ProgressBar
     private lateinit var etCommand: EditText
     private lateinit var tvReply: TextView
+    private lateinit var ivPreview: ImageView
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -43,6 +54,19 @@ class AssistActivity : AppCompatActivity() {
     private var mutedMusic = false
     private var mutedNotif = false
     private val turnLog = mutableListOf<String>()
+    private var pendingPhotoFile: File? = null
+    private var pendingCameraPrompt: String = ""
+
+    private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = pendingPhotoFile
+        pendingPhotoFile = null
+        if (success && file != null && file.exists()) {
+            analyzeCapturedPhoto(file)
+        } else {
+            tvHeader.text = "⚡ CAMERA CANCELLED — TAP 📷 OR 🎙️"
+            voiceOrbView.setStateMode("idle")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +83,7 @@ class AssistActivity : AppCompatActivity() {
         voiceOrbView = findViewById(R.id.voiceOrbView)
         pbVoice = findViewById(R.id.pbVoiceLevel)
         etCommand = findViewById(R.id.etAssistCommand)
+        ivPreview = findViewById(R.id.ivAssistPreview)
         tvReply = findViewById<TextView>(R.id.tvAssistReply).apply {
             movementMethod = ScrollingMovementMethod()
         }
@@ -83,6 +108,13 @@ class AssistActivity : AppCompatActivity() {
 
         findViewById<FrameLayout>(R.id.assistBackdrop).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnAssistClose).setOnClickListener { finish() }
+        findViewById<Button>(R.id.btnAssistWebOs).setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://kiran10299.github.io/dost-ai.html")))
+            finish()
+        }
+        findViewById<Button>(R.id.btnAssistCamera).setOnClickListener {
+            launchVisionCamera(etCommand.text.toString().trim())
+        }
         findViewById<Button>(R.id.btnAssistMic).setOnClickListener {
             busyRetried = false
             WakeWordService.pauseForAssist()
@@ -127,13 +159,74 @@ class AssistActivity : AppCompatActivity() {
     private fun handleIncomingIntent(inIntent: Intent?) {
         busyRetried = false
         val spoken = inIntent?.getStringExtra("spoken_cmd")?.trim().orEmpty()
-        if (spoken.isNotEmpty()) {
+        val launchCam = inIntent?.getBooleanExtra("launch_camera", false) == true
+        if (launchCam) {
+            launchVisionCamera(spoken)
+        } else if (spoken.isNotEmpty()) {
             etCommand.setText(spoken)
             runCommand(spoken)
         } else {
             tvHeader.text = "⚡ PREPARING VOICE ORB..."
             voiceOrbView.setStateMode("listening")
             mainHandler.postDelayed({ startVoiceCapture() }, 240L)
+        }
+    }
+
+    private fun launchVisionCamera(promptHint: String = "") {
+        pendingCameraPrompt = promptHint
+        try {
+            val dir = File(cacheDir, "vision").apply { mkdirs() }
+            val file = File(dir, "snap_${System.currentTimeMillis()}.jpg")
+            pendingPhotoFile = file
+            val uri: Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            tvHeader.text = "📷 OPENING VISION CAMERA..."
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            tvHeader.text = "⚠️ CAMERA ERROR"
+            tvReply.text = "Could not open camera: ${e.message}"
+        }
+    }
+
+    private fun analyzeCapturedPhoto(file: File) {
+        val question = pendingCameraPrompt.ifBlank { etCommand.text.toString().trim() }
+            .ifBlank { "Inspect what is in this photo and explain it clearly." }
+        pendingCameraPrompt = ""
+        tvHeader.text = "👁️ ANALYZING PHOTO..."
+        voiceOrbView.setStateMode("thinking")
+        tvReply.text = "You: [📷 Photo] $question\n⏳ Sending to Dost.ai Vision..."
+
+        thread(start = true) {
+            try {
+                val rawBmp = BitmapFactory.decodeFile(file.absolutePath)
+                if (rawBmp == null) throw IllegalStateException("Could not decode photo")
+                val maxDim = 1024f
+                val scale = minOf(1f, maxDim / maxOf(rawBmp.width, rawBmp.height))
+                val tw = maxOf(1, (rawBmp.width * scale).toInt())
+                val th = maxOf(1, (rawBmp.height * scale).toInt())
+                val scaled = if (scale < 0.99f) Bitmap.createScaledBitmap(rawBmp, tw, th, true) else rawBmp
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+                val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+                mainHandler.post {
+                    ivPreview.setImageBitmap(scaled)
+                    ivPreview.visibility = View.VISIBLE
+                }
+
+                val ans = FleetAndAiClient.askVisionAssistant(applicationContext, question, dataUrl, prefs)
+                mainHandler.post {
+                    tvHeader.text = "👁️ DOST.AI VISION"
+                    voiceOrbView.setStateMode("done")
+                    pushTurnAndDisplay("[📷 Photo] $question", ans)
+                    tts?.speak(ans.take(320), TextToSpeech.QUEUE_FLUSH, null, "dost_vision")
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    tvHeader.text = "⚠️ VISION FAILED"
+                    voiceOrbView.setStateMode("idle")
+                    tvReply.text = "Could not process photo: ${e.message}"
+                }
+            }
         }
     }
 
@@ -279,6 +372,10 @@ class AssistActivity : AppCompatActivity() {
     private fun runCommand(rawCmd: String) {
         val cmd = rawCmd.trim()
         if (cmd.isEmpty()) return
+        if (Regex("\\b(?:open|launch|use|check|scan|inspect|look).*\\bcamera\\b|\\bvision\\s+camera\\b|\\bscan\\s+this\\b|\\blook\\s+at\\s+this\\b", RegexOption.IGNORE_CASE).containsMatchIn(cmd)) {
+            launchVisionCamera(cmd)
+            return
+        }
         tvHeader.text = "⚙️ EXECUTING..."
         voiceOrbView.setStateMode("thinking")
         tvReply.text = "You: $cmd\n⏳ Processing..."

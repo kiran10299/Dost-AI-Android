@@ -52,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.8")
+                setRequestProperty("User-Agent", "DostAI-Android/1.9")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -291,6 +291,159 @@ object FleetAndAiClient {
         return "I couldn't find an instant web summary for that. Add a free Groq (gsk_...) or Gemini (AIza...) key inside the Dost.ai app for full AI conversation!"
     }
 
+    private fun postVisionJson(
+        endpoint: String,
+        payload: org.json.JSONObject,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): Pair<Int, String> {
+        return try {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 15000
+                readTimeout = 25000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "DostAI-Android/1.9")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            code to body
+        } catch (e: Exception) {
+            -1 to (e.message ?: "Network error")
+        }
+    }
+
+    fun askVisionAssistant(
+        context: Context,
+        prompt: String,
+        imageDataUrl: String,
+        prefs: Prefs
+    ): String {
+        val q = prompt.trim().ifEmpty {
+            "Inspect this image concisely. Read any visible text, identify objects or circuit/UI details, and answer clearly."
+        }
+        val base64Data = imageDataUrl.substringAfter("base64,", "").trim()
+        if (base64Data.isEmpty()) {
+            return "Could not capture image bytes for vision analysis."
+        }
+        val mimeType = if (imageDataUrl.startsWith("data:image/png", ignoreCase = true)) {
+            "image/png"
+        } else {
+            "image/jpeg"
+        }
+
+        val key = prefs.apiKey.trim()
+        if (key.isNotEmpty()) {
+            if (key.startsWith("AIza")) {
+                val payload = org.json.JSONObject().apply {
+                    put("contents", org.json.JSONArray().put(org.json.JSONObject().apply {
+                        put("parts", org.json.JSONArray().apply {
+                            put(org.json.JSONObject().put("text", q))
+                            put(org.json.JSONObject().put("inlineData", org.json.JSONObject().apply {
+                                put("mimeType", mimeType)
+                                put("data", base64Data)
+                            }))
+                        })
+                    }))
+                }
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${java.net.URLEncoder.encode(key, "UTF-8")}"
+                val (code, raw) = postVisionJson(url, payload)
+                if (code in 200..299) {
+                    val reply = runCatching {
+                        org.json.JSONObject(raw)
+                            .getJSONArray("candidates")
+                            .getJSONObject(0)
+                            .getJSONObject("content")
+                            .getJSONArray("parts")
+                            .getJSONObject(0)
+                            .optString("text", "")
+                            .trim()
+                    }.getOrDefault("")
+                    if (reply.isNotEmpty()) return reply
+                }
+            } else if (key.startsWith("gsk_") || key.startsWith("sk-")) {
+                val (endpoint, model) = when {
+                    key.startsWith("gsk_") -> "https://api.groq.com/openai/v1/chat/completions" to "meta-llama/llama-4-scout-17b-16e-instruct"
+                    key.startsWith("sk-or-") -> "https://openrouter.ai/api/v1/chat/completions" to "google/gemini-2.0-flash-exp:free"
+                    else -> "https://api.openai.com/v1/chat/completions" to "gpt-4o-mini"
+                }
+                val contentArr = org.json.JSONArray().apply {
+                    put(org.json.JSONObject().apply {
+                        put("type", "text")
+                        put("text", q)
+                    })
+                    put(org.json.JSONObject().apply {
+                        put("type", "image_url")
+                        put("image_url", org.json.JSONObject().put("url", imageDataUrl))
+                    })
+                }
+                val payload = org.json.JSONObject().apply {
+                    put("model", model)
+                    put("max_tokens", 500)
+                    put("messages", org.json.JSONArray().put(org.json.JSONObject().apply {
+                        put("role", "user")
+                        put("content", contentArr)
+                    }))
+                }
+                val (code, raw) = postVisionJson(endpoint, payload, mapOf("Authorization" to "Bearer $key"))
+                if (code in 200..299) {
+                    val reply = runCatching {
+                        org.json.JSONObject(raw)
+                            .getJSONArray("choices")
+                            .getJSONObject(0)
+                            .getJSONObject("message")
+                            .optString("content", "")
+                            .trim()
+                    }.getOrDefault("")
+                    if (reply.isNotEmpty()) return reply
+                }
+            }
+        }
+
+        val workerEndpoint = prefs.workerUrl.trim().trimEnd('/')
+        if (workerEndpoint.startsWith("http")) {
+            val payload = org.json.JSONObject().apply {
+                put("message", q)
+                put("image", org.json.JSONObject().apply {
+                    put("name", "android-cam.jpg")
+                    put("mimeType", mimeType)
+                    put("dataUrl", imageDataUrl)
+                })
+            }
+            val headers = if (prefs.passphrase.isNotBlank()) {
+                mapOf("X-Dost-Pin" to prefs.passphrase)
+            } else {
+                emptyMap()
+            }
+            val (code, raw) = postVisionJson(workerEndpoint, payload, headers)
+            if (code in 200..299) {
+                val reply = runCatching {
+                    val j = org.json.JSONObject(raw)
+                    j.optString("reply", "")
+                        .ifEmpty { j.optString("text", "") }
+                        .ifEmpty { j.optString("answer", "") }
+                        .ifEmpty { j.optString("response", "") }
+                        .ifEmpty {
+                            j.optJSONArray("candidates")?.optJSONObject(0)
+                                ?.optJSONObject("content")?.optJSONArray("parts")
+                                ?.optJSONObject(0)?.optString("text", "") ?: ""
+                        }
+                        .ifEmpty {
+                            j.optJSONArray("choices")?.optJSONObject(0)
+                                ?.optJSONObject("message")?.optString("content", "") ?: ""
+                        }
+                        .trim()
+                }.getOrDefault("")
+                if (reply.isNotEmpty()) return reply
+            }
+        }
+
+        return "Camera photo captured (${mimeType}), but vision analysis could not reach Gemini, Groq, or your Cloudflare Worker. Check your internet connection or API key inside Dost.ai Setup."
+    }
+
     private fun discoverGroqModel(key: String): String? {
         return try {
             val conn = (URL("https://api.groq.com/openai/v1/models").openConnection() as HttpURLConnection).apply {
@@ -438,7 +591,7 @@ object FleetAndAiClient {
                 connectTimeout = 9000
                 readTimeout = 9000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "DostAI-Android/1.8")
+                setRequestProperty("User-Agent", "DostAI-Android/1.9")
             }
             val payload = JSONObject().apply {
                 put("sync_action", "merge")

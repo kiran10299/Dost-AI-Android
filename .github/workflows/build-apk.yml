@@ -56,7 +56,7 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "Signed Release APK (consistent key for in-place Auto-OTA), Android 13-15 Restricted Settings helper & resilient APK downloader"
+            "changelog": "v1.9: Native Camera Vision Inspector (snap anything & ask AI), 1-tap Dost.ai Web OS link & Voice HUD camera button"
           }
           EOF
           cat version.json
