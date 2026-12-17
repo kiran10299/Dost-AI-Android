@@ -107,6 +107,20 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Saved Fleet, Google Home & AI settings!", Toast.LENGTH_SHORT).show()
         }
 
+        findViewById<Button>(R.id.btnSyncCloud).setOnClickListener {
+            prefs.email = etEmail.text.toString()
+            prefs.passphrase = etPass.text.toString()
+            prefs.workerUrl = etWorker.text.toString()
+            Toast.makeText(this, "Syncing memories with Cloudflare Edge...", Toast.LENGTH_SHORT).show()
+            Thread {
+                val msg = FleetAndAiClient.syncMemoryVault(this, prefs)
+                runOnUiThread {
+                    refreshStatus()
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+            }.start()
+        }
+
         refreshStatus()
     }
 

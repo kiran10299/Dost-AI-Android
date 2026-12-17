@@ -52,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.4")
+                setRequestProperty("User-Agent", "DostAI-Android/1.5")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -417,6 +417,61 @@ object FleetAndAiClient {
             JSONObject(text).optString("reply_markdown", text).trim().ifBlank { null }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    fun syncMemoryVault(context: Context, prefs: Prefs): String {
+        val base = prefs.workerUrl.trim().trimEnd('/')
+        val pass = prefs.passphrase.trim()
+        if (!base.startsWith("http")) {
+            return "Set your Cloudflare Worker URL in Dost.ai settings first."
+        }
+        if (pass.isBlank()) {
+            return "Set your Fleet Sync Passphrase in Dost.ai settings first."
+        }
+        return try {
+            val topic = deriveFleetTopic(prefs.email, pass)
+            val endpoint = if (base.contains("/api/")) base else "$base/api/sync"
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 9000
+                readTimeout = 9000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "DostAI-Android/1.5")
+            }
+            val payload = JSONObject().apply {
+                put("sync_action", "merge")
+                put("topic", topic)
+                put("pin", pass)
+                put("memories", SelfLearningMemory.exportMemoriesJson(context))
+                put("shortcuts", SelfLearningMemory.exportShortcutsJson(context))
+            }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            conn.disconnect()
+            val res = JSONObject(text)
+            if (code in 200..299 && res.optBoolean("ok", false)) {
+                val (mCnt, sCnt) = SelfLearningMemory.mergeFromCloudJson(
+                    context,
+                    res.optJSONArray("memories"),
+                    res.optJSONObject("shortcuts")
+                )
+                val storage = if (res.optString("storage") == "cloudflare_kv") "Cloudflare KV" else "Edge Cache"
+                "Synced $mCnt memories & $sCnt shortcuts with PC & Web ($storage)."
+            } else {
+                res.optString("error", "Cloud sync returned HTTP $code")
+            }
+        } catch (e: Exception) {
+            "Cloud sync failed: ${e.message ?: "network error"}"
+        }
+    }
+
+    fun syncMemoryVaultAsync(context: Context, prefs: Prefs) {
+        if (prefs.workerUrl.trim().startsWith("http") && prefs.passphrase.isNotBlank()) {
+            Thread { syncMemoryVault(context.applicationContext, prefs) }.start()
         }
     }
 }

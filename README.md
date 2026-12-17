@@ -1,12 +1,57 @@
-# DostAI-Assistant (Native Android Digital Assistant)
+# DostAI-Assistant (Native Kotlin Android Digital Assistant & Multi-Device OS)
 
-Native Kotlin Android Digital Assistant (`com.kiran.dostai`) compiled automatically via GitHub Actions.
+<div align="center">
 
-## Direct APK Download
-Download **[DostAI-Assistant.apk](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)** directly on your Android phone.
+[![Download Latest APK](https://img.shields.io/badge/Download_APK-v1.5_Android-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)
+[![Build APK CI](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml/badge.svg)](https://github.com/kiran10299/Dost-AI-Android/actions/workflows/build-apk.yml)
+[![Launch Web OS](https://img.shields.io/badge/Web_OS-Dost.ai_Live-38bdf8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://kiran10299.github.io/dost-ai.html)
+[![Kotlin Android](https://img.shields.io/badge/Kotlin-Android_8--14-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)](https://github.com/kiran10299/Dost-AI-Android)
 
-## Features
-- Registers as a real **Android Digital Assistant App** (`Settings → Apps → Default apps → Digital assistant app → Dost.ai`).
-- **Always-On `"Hey Dost"` Foreground Listener** (`WakeWordService`) + **Translucent Floating Popup (`AssistActivity`)** over any running app.
-- **Native App-First Launch with Automatic Browser Fallback** for Netflix, Prime Video, YouTube, JioHotstar, Disney+, SonyLIV, ZEE5, Spotify, WhatsApp, Telegram, Discord, VLC, Chrome, Edge, and any installed Android app.
-- Syncs with your **`kiran10299@gmail.com` Multi-Device Fleet**, **Groq / Gemini**, and **Cloudflare Worker Spotify Connect**.
+</div>
+
+A native Kotlin Android Digital Assistant (`com.kiran.dostai`) that replaces the default system assistant, wakes hands-free via voice or **Long-Press Volume Up**, launches native OTT/messaging apps first with automatic browser fallback, controls device hardware settings, learns custom spoken shortcuts over time, and syncs memories and commands across your **Phone, Windows PC, Web Browser, and Smart Speakers**.
+
+---
+
+## Multi-Device Fleet Architecture
+
+```mermaid
+flowchart LR
+    Phone["Android App (Kotlin)\nDefault Assistant + Vol-Up Accessibility\nCall-Safe Wake Listener + HUD"]
+    Bus["ntfy.sh Fleet Bus\nSHA-256 Topic: dost_fleet_..."]
+    PC["Windows / Linux Agent (Python)\ndost_device_agent.py\nApp Launcher + Antigravity SDK"]
+    Worker["Cloudflare Edge Worker\ndost-proxy-worker.js\nLLM Proxy + /api/spotify + /api/sync"]
+    WebOS["Web Dost.ai OS\nkiran10299.github.io/dost-ai.html\nKnowledge Graph + Oscilloscope"]
+
+    Phone <-->|"SSE / HTTPS"| Bus
+    Bus <-->|"SSE / HTTPS"| PC
+    Bus <-->|"SSE / HTTPS"| WebOS
+    Phone <-->|"/api/sync & /api/spotify"| Worker
+    WebOS <-->|"/api/sync & /api/spotify"| Worker
+```
+
+---
+
+## Key Capabilities & Voice Commands
+
+| Module | What It Does | Example Voice / Tap Commands |
+| :--- | :--- | :--- |
+| **Native Triggers** | Registers as Android **Default Digital Assistant** (`VoiceInteractionService`), **Quick Settings Tile**, floating overlay (`AssistActivity`), and **Long-Press Volume Up (`520ms`)** Accessibility trigger with silent audio-focus management. | Hold Power / Swipe Corner / Hold Vol-Up / Say *"Hey Dost"* |
+| **App-First OTT Launcher** | Checks installed native Android packages (`Netflix`, `Amazon Prime Video`, `YouTube`, `JioHotstar`, `Disney+`, `SonyLIV`, `ZEE5`, `Spotify`, `WhatsApp`, `Telegram`) before falling back cleanly to browser search/playback. Resolves YouTube `watch?v=...` directly. | *"Open Netflix and play India's Got Latent"* · *"Play lo-fi on YouTube"* |
+| **Hardware & Settings Control** | Hands-free system settings control including lock screen via Accessibility, alarms (`9 p.m.` / `07:30`), countdown timers, brightness `%`, volume `%`, silent/vibrate/ring, torch, Wi-Fi/Bluetooth/Battery panels, and recursive-descent math. | *"Set alarm at 9 pm"* · *"Reduce brightness to 30%"* · *"Lock my phone"* |
+| **Contacts, Calls & Email** | Looks up device contacts cleanly to place phone calls, start WhatsApp chats/calls, compose Gmail/Email drafts, and announce on Google Home / Nest speakers via Home Assistant TTS or Spotify Connect. | *"Call Mom"* · *"Email Rahul about meeting"* · *"Play chill mix on Google Home"* |
+| **Self-Learning Memory & Cloud Sync** | Saves explicit notes, passive personal preferences, custom spoken shortcuts (`"whenever I say X do Y"`), and usage-ranked Quick Chips. Syncs bi-directionally with PC & Web (`dost-ai.html`) via `/api/sync`. | *"Whenever I say focus mode set brightness to 40%"* · *"Remember that..."* · *"Sync memory"* |
+| **Call-Safe & Battery Saver** | Event-driven `BroadcastReceiver` automatically pauses background speech capture when the screen turns off, during active phone calls, or when battery drops ≤ 15% without charging. Zero looping beeps. | Automatic zero-drain standby |
+
+---
+
+## Direct APK Download & 3-Step Setup
+
+1. **Install APK on Android (8.0+ / API 26–34):**  
+   Download the compiled release directly from GitHub Actions: **[DostAI-Assistant.apk (v1.5)](https://github.com/kiran10299/Dost-AI-Android/releases/latest/download/DostAI-Assistant.apk)**.
+2. **Grant Assistant Permissions Inside App:**  
+   Open **Dost.ai OS** → tap **1. Enable Long-Press Volume Up Trigger** (Accessibility), **2. Set Default Digital Assistant**, **3. Overlay**, **4. Unrestricted Battery**, **5. Write Settings**, and **6. Contacts/Phone**.
+3. **Link Your Multi-Device Fleet (`kiran10299.github.io` ↔ PC ↔ Phone):**  
+   Enter your Account Email (`kiran10299@gmail.com`), Private Fleet Sync Passphrase, optional Groq/Gemini key, and your Cloudflare Worker URL → tap **Save Fleet & AI Settings** → tap **Sync Memories with PC & Web**.
+
+> Compiled cleanly via GitHub Actions (`.github/workflows/build-apk.yml`) with JDK 17 + Gradle 8.7. See [kiran10299.github.io/dost-ai.html](https://kiran10299.github.io/dost-ai.html) for the matching Web OS, Windows Python Fleet Agent (`device-agent/`), and Cloudflare Worker proxy (`cloudflare-worker/`).

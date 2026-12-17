@@ -331,16 +331,22 @@ object AppCommandRouter {
             return RouteOutcome(true, true, "Opening notifications.", speakReply = false)
         }
 
-        // 1. Self-Learning Commands ("what do you remember", "forget ...")
+        // 1. Self-Learning Commands ("sync memory", "what do you remember", "forget ...")
+        if (Regex("^(?:sync|cloud\\s*sync)\\s+(?:memory|memories|tasks|vault|cloud|devices?)$").matches(q)) {
+            val res = FleetAndAiClient.syncMemoryVault(context, prefs)
+            return RouteOutcome(true, false, res, speakReply = true)
+        }
         if (Regex("^(?:what do you remember|show memories|my memories|learned shortcuts)$").matches(q)) {
             return RouteOutcome(true, false, SelfLearningMemory.getSummaryList(context), speakReply = true)
         }
         val forgetM = Regex("^forget\\s+(.+)$").find(q)
         if (forgetM != null) {
             val cnt = SelfLearningMemory.forget(context, forgetM.groupValues[1])
+            FleetAndAiClient.syncMemoryVaultAsync(context, prefs)
             return RouteOutcome(true, false, "Removed $cnt learned memory item(s).", speakReply = true)
         }
         SelfLearningMemory.extractAndLearn(context, raw)?.let { msg ->
+            FleetAndAiClient.syncMemoryVaultAsync(context, prefs)
             return RouteOutcome(true, false, msg, speakReply = true)
         }
 

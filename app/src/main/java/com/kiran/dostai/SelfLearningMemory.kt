@@ -108,6 +108,61 @@ object SelfLearningMemory {
         return try { JSONArray(prefs(ctx).getString(KEY_MEMORIES, "[]")).length() } catch (_: Exception) { 0 }
     }
 
+    fun exportMemoriesJson(ctx: Context): JSONArray {
+        return try { JSONArray(prefs(ctx).getString(KEY_MEMORIES, "[]")) } catch (_: Exception) { JSONArray() }
+    }
+
+    fun exportShortcutsJson(ctx: Context): JSONObject {
+        return try { JSONObject(prefs(ctx).getString(KEY_SHORTCUTS, "{}")) } catch (_: Exception) { JSONObject() }
+    }
+
+    fun mergeFromCloudJson(ctx: Context, remoteMemories: JSONArray?, remoteShortcuts: JSONObject?): Pair<Int, Int> {
+        val sp = prefs(ctx)
+        val localMem = exportMemoriesJson(ctx)
+        val byContent = linkedMapOf<String, JSONObject>()
+
+        fun absorb(arr: JSONArray?) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val content = obj.optString("content", "").trim()
+                if (content.length < 2) continue
+                val sig = content.lowercase()
+                val ts = obj.optLong("ts", System.currentTimeMillis())
+                val prev = byContent[sig]
+                if (prev == null || ts >= prev.optLong("ts", 0L)) {
+                    val norm = JSONObject()
+                        .put("topic", obj.optString("topic", "Note").ifBlank { "Note" })
+                        .put("content", content)
+                        .put("ts", ts)
+                    byContent[sig] = norm
+                }
+            }
+        }
+        absorb(localMem)
+        absorb(remoteMemories)
+
+        val sorted = byContent.values.sortedByDescending { it.optLong("ts", 0L) }.take(50)
+        val mergedMem = JSONArray()
+        sorted.forEach { mergedMem.put(it) }
+
+        val mergedSc = exportShortcutsJson(ctx)
+        if (remoteShortcuts != null) {
+            val keys = remoteShortcuts.keys()
+            while (keys.hasNext()) {
+                val k = keys.next().trim().lowercase()
+                val v = remoteShortcuts.optString(k, "").trim()
+                if (k.length >= 2 && v.isNotEmpty()) mergedSc.put(k, v)
+            }
+        }
+
+        sp.edit()
+            .putString(KEY_MEMORIES, mergedMem.toString())
+            .putString(KEY_SHORTCUTS, mergedSc.toString())
+            .apply()
+        return mergedMem.length() to mergedSc.length()
+    }
+
     fun getSummaryList(ctx: Context): String {
         val sp = prefs(ctx)
         val arr = try { JSONArray(sp.getString(KEY_MEMORIES, "[]")) } catch (_: Exception) { JSONArray() }

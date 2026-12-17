@@ -180,6 +180,13 @@
             android:layout_marginTop="12dp"
             android:text="💾 Save Fleet &amp; AI Settings" />
 
+        <Button
+            android:id="@+id/btnSyncCloud"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="☁️ Sync Memories with PC &amp; Web" />
+
         <TextView
             android:id="@+id/tvTopicInfo"
             android:layout_width="match_parent"
