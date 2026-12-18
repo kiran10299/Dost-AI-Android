@@ -1,0 +1,4 @@
+-keep class com.kiran.dostai.** { *; }
+-keep class org.json.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
+-dontwarn org.json.**

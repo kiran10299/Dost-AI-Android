@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.kiran.dostai"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.kiran.dostai"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 12
-        versionName = "1.12"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "1.13"
     }
 
     signingConfigs {
@@ -30,7 +30,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (!System.getenv("RELEASE_KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
