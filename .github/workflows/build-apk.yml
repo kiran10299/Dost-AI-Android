@@ -37,13 +37,15 @@ jobs:
           echo "RELEASE_KEY_ALIAS=${DETECTED_ALIAS:-$RELEASE_KEY_ALIAS_FALLBACK}" >> $GITHUB_ENV
           echo "RELEASE_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/dost-release.p12" >> $GITHUB_ENV
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APK & Play App Bundle (.aab)
         env:
           RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
           RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
         run: |
-          gradle assembleRelease --no-daemon
+          gradle assembleRelease bundleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk DostAI-Assistant.apk
+          cp app/build/outputs/bundle/release/app-release.aab DostAI-Assistant.aab
+          ls -lh DostAI-Assistant.apk DostAI-Assistant.aab
           keytool -printcert -jarfile DostAI-Assistant.apk | head -n 15
           rm -f app/dost-release.p12
 
@@ -56,22 +58,25 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "v1.11: Payment-Safe Mode (auto-pauses Accessibility & wake mic when GPay/PhonePe/Paytm/banking apps open, plus 1-tap toggle)"
+            "changelog": "v1.12: targetSdk 35 + Signed Google Play App Bundle (.aab) + Payment-Safe Mode"
           }
           EOF
           cat version.json
 
-      - name: Upload APK Workflow Artifact
+      - name: Upload APK & AAB Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DostAI-Assistant
-          path: DostAI-Assistant.apk
+          path: |
+            DostAI-Assistant.apk
+            DostAI-Assistant.aab
 
-      - name: Publish Release with DostAI-Assistant.apk & version.json
+      - name: Publish Release with DostAI-Assistant.apk, .aab & version.json
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: DostAI-Assistant Latest Build
           files: |
             DostAI-Assistant.apk
+            DostAI-Assistant.aab
             version.json

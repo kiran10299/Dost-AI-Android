@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.kiran.dostai"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.kiran.dostai"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 11
-        versionName = "1.11"
+        targetSdk = 35
+        versionCode = 12
+        versionName = "1.12"
     }
 
     signingConfigs {
