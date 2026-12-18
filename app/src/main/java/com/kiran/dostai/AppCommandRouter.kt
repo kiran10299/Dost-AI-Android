@@ -342,6 +342,47 @@ object AppCommandRouter {
             return RouteOutcome(true, true, "Opening notifications.", speakReply = false)
         }
 
+        // 0B. Payment-Safe Mode & UPI App Safe-Launch (disables Accessibility/WakeWord before UPI/banking)
+        if (Regex("\\b(?:payment\\s*(?:safe|mode)|banking\\s*mode|pause\\s+accessibility|unblock\\s+(?:gpay|phonepe|paytm|upi|payment))\\b").containsMatchIn(q)) {
+            VolumeKeyAccessibilityService.disableSelfSafe()
+            prefs.wakeEnabled = false
+            try {
+                context.stopService(Intent(context, WakeWordService::class.java))
+            } catch (_: Exception) {}
+            return RouteOutcome(
+                true,
+                true,
+                "Payment-Safe Mode enabled: paused Accessibility & background mic so GPay, PhonePe, Paytm, and banking apps run without permission blocks.",
+                speakReply = true
+            )
+        }
+
+        val payApp = when {
+            Regex("\\b(?:gpay|google\\s*pay)\\b").containsMatchIn(q) -> "Google Pay" to listOf("com.google.android.apps.nbu.paisa.user")
+            Regex("\\bphone\\s*pe\\b").containsMatchIn(q) -> "PhonePe" to listOf("com.phonepe.app")
+            Regex("\\bpaytm\\b").containsMatchIn(q) -> "Paytm" to listOf("net.one97.paytm")
+            Regex("\\bbhim\\b").containsMatchIn(q) -> "BHIM" to listOf("in.org.npci.upiapp")
+            Regex("\\bcred\\b").containsMatchIn(q) -> "CRED" to listOf("com.dreamplug.androidapp")
+            else -> null
+        }
+        if (payApp != null && Regex("^(?:open|launch|start|pay|use)\\b|\\b(?:gpay|google\\s*pay|phone\\s*pe|paytm|bhim|cred)$").containsMatchIn(q)) {
+            VolumeKeyAccessibilityService.disableSelfSafe()
+            prefs.wakeEnabled = false
+            try {
+                context.stopService(Intent(context, WakeWordService::class.java))
+            } catch (_: Exception) {}
+            val pm = context.packageManager
+            val launchIntent = payApp.second.firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Handler(Looper.getMainLooper()).post {
+                    try { context.startActivity(launchIntent) } catch (_: Exception) {}
+                }
+                return RouteOutcome(true, true, "Paused Accessibility & opening ${payApp.first}.", speakReply = false)
+            }
+            return RouteOutcome(true, false, "Payment-Safe Mode active, but ${payApp.first} is not installed on this device.", speakReply = true)
+        }
+
         // 1. Self-Learning Commands ("sync memory", "good morning", "lock my pc", "what do you remember", "forget ...")
         if (Regex("^(?:good\\s+morning|morning\\s+briefing|daily\\s+briefing|status\\s+briefing|brief\\s+me)$").matches(q)) {
             return RouteOutcome(true, false, FleetAndAiClient.buildMorningBriefing(context), speakReply = true)

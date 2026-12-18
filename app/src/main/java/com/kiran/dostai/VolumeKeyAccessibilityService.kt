@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 
 class VolumeKeyAccessibilityService : AccessibilityService() {
 
@@ -21,6 +22,38 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         var instance: VolumeKeyAccessibilityService? = null
 
         private const val LONG_PRESS_MS = 520L
+
+        val PAYMENT_PACKAGES = setOf(
+            "com.google.android.apps.nbu.paisa.user",
+            "com.phonepe.app",
+            "net.one97.paytm",
+            "in.org.npci.upiapp",
+            "com.dreamplug.androidapp",
+            "com.snapwork.hdfc",
+            "com.sbi.lotusintouch",
+            "com.csam.icici.bank.imobile",
+            "com.axis.mobile",
+            "com.msf.kbank.mobile",
+            "com.mobikwik_new",
+            "com.freecharge.android",
+            "in.amazon.mShop.android.shopping",
+            "com.bajajfinservmarkets.app",
+            "com.myairtelapp"
+        )
+
+        fun disableSelfSafe(): Boolean {
+            val svc = instance ?: return false
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    svc.disableSelf()
+                }
+                isServiceConnected = false
+                instance = null
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         fun lockScreen(): Boolean {
             val svc = instance ?: return false
@@ -61,7 +94,23 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         isServiceConnected = true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg in PAYMENT_PACKAGES) {
+            disableSelfSafe()
+            try {
+                Prefs(applicationContext).wakeEnabled = false
+                stopService(Intent(this, WakeWordService::class.java))
+            } catch (_: Exception) {}
+            handler.post {
+                Toast.makeText(
+                    applicationContext,
+                    "Dost.ai paused Accessibility for secure payment.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     override fun onInterrupt() {}
 

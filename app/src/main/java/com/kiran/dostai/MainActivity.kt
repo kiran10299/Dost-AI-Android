@@ -117,6 +117,29 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://kiran10299.github.io/dost-ai.html")))
         }
 
+        findViewById<Button>(R.id.btnPaymentSafeMode).setOnClickListener {
+            VolumeKeyAccessibilityService.disableSelfSafe()
+            prefs.wakeEnabled = false
+            try {
+                startService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_STOP))
+            } catch (_: Exception) {}
+            refreshStatus()
+            if (Settings.canDrawOverlays(this)) {
+                Toast.makeText(
+                    this,
+                    "Accessibility & mic paused. Toggle OFF 'Display over other apps' if UPI still blocks!",
+                    Toast.LENGTH_LONG
+                ).show()
+                safeStartSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                Toast.makeText(
+                    this,
+                    "Payment-Safe Mode active: Accessibility, overlay & wake mic are all OFF for GPay/PhonePe.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
         findViewById<Button>(R.id.btnSetDefaultAssist).setOnClickListener {
             if (!safeStartSettings(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), fallbackToAppInfo = false)) {
                 safeStartSettings(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))

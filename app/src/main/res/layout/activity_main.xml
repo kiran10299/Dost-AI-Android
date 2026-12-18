@@ -57,7 +57,7 @@
                     android:paddingTop="5dp"
                     android:paddingRight="12dp"
                     android:paddingBottom="5dp"
-                    android:text="DOST.AI v1.10"
+                    android:text="DOST.AI v1.11"
                     android:textColor="#34D399"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -212,6 +212,18 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnPaymentSafeMode"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_btn_glass"
+            android:text="🛡️ Payment-Safe Mode (Unblock GPay / PhonePe / UPI)"
+            android:textAllCaps="false"
+            android:textColor="#FDE047"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
 
         <!-- VOICE ENGINE & SYSTEM PERMISSIONS CARD -->
         <LinearLayout

@@ -56,7 +56,7 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "v1.10: Fix Cloudflare Worker reply_markdown vision parsing, Gemini/Groq vision model fallbacks & stale-worker notice"
+            "changelog": "v1.11: Payment-Safe Mode (auto-pauses Accessibility & wake mic when GPay/PhonePe/Paytm/banking apps open, plus 1-tap toggle)"
           }
           EOF
           cat version.json
