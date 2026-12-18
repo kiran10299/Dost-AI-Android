@@ -1,6 +1,7 @@
 package com.kiran.dostai
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -21,6 +22,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.pow
@@ -545,50 +547,126 @@ object AppCommandRouter {
             return RouteOutcome(true, false, "Unmuted volume.", speakReply = true)
         }
 
-        // 7. Alarms & Timers ("set alarm at 9 pm", "set an alarm for 9:30 pm", "wake me up at 7 am")
-        val timerM = Regex("\\b(?:set\\s+)?(?:a\\s+)?timer\\s+(?:for\\s+)?(\\d+)\\s*(second|seconds|sec|minute|minutes|min|hour|hours|hr)\\b").find(q)
+        // 7. Alarms & Timers ("set alarm at 9 pm", "set an alarm for 9:30 pm", "7 am alarm", "set alarm in 15 mins")
+        fun launchClockIntent(intent: Intent): Boolean {
+            return try {
+                if (context !is Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        if (Regex("\\b(?:show|open|view|list|check)\\s+(?:my\\s+)?alarms?\\b").containsMatchIn(q)) {
+            Handler(Looper.getMainLooper()).post {
+                val ok = launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+                if (!ok) {
+                    val pm = context.packageManager
+                    val clockPkg = listOf(
+                        "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+                        "com.oneplus.deskclock", "com.coloros.alarmclock",
+                        "com.oplus.alarmclock", "com.miui.clock", "com.android.deskclock"
+                    ).firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
+                    if (clockPkg != null) launchClockIntent(clockPkg)
+                }
+            }
+            return RouteOutcome(true, true, "Opening your alarms.", speakReply = false)
+        }
+
+        val timerM = Regex("(?:(?:set|start)\\s+(?:a\\s+)?(?:timer|countdown)\\s+(?:for|of)?\\s*(\\d+)\\s*(second|seconds|sec|secs|s|minute|minutes|min|mins|m|hour|hours|hr|hrs|h)|\\b(\\d+)\\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)\\s+(?:timer|countdown)\\b)").find(q)
         if (timerM != null) {
-            val num = timerM.groupValues[1].toIntOrNull() ?: 60
-            val unit = timerM.groupValues[2]
+            val num = (timerM.groupValues[1].ifEmpty { timerM.groupValues[3] }).toIntOrNull() ?: 60
+            val unit = (timerM.groupValues[2].ifEmpty { timerM.groupValues[4] }).lowercase()
             val secs = when {
                 unit.startsWith("h") -> num * 3600
                 unit.startsWith("m") -> num * 60
                 else -> num
             }
-            val i = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                putExtra(AlarmClock.EXTRA_LENGTH, secs)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Dost.ai Timer")
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            Handler(Looper.getMainLooper()).post {
+                val iSkip = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                    putExtra(AlarmClock.EXTRA_LENGTH, secs)
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "Dost.ai Timer")
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                }
+                if (!launchClockIntent(iSkip)) {
+                    iSkip.putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    launchClockIntent(iSkip)
+                }
             }
-            Handler(Looper.getMainLooper()).post { context.startActivity(i) }
             return RouteOutcome(true, true, "Setting timer for $num $unit.", speakReply = true)
         }
 
-        val alarmM = Regex("\\b(?:set\\s+(?:an\\s+)?alarm|alarm|wake\\s+me(?:\\s+up)?)\\s+(?:for\\s+|at\\s+|on\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b").find(q)
-        if (alarmM != null) {
-            var hr = alarmM.groupValues[1].toIntOrNull() ?: 7
-            val min = alarmM.groupValues[2].toIntOrNull() ?: 0
-            val ampm = alarmM.groupValues[3]
-            if (ampm == "pm" && hr < 12) hr += 12
-            if (ampm == "am" && hr == 12) hr = 0
-            val finalHr = hr.coerceIn(0, 23)
-            val finalMin = min.coerceIn(0, 59)
-            val i = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, finalHr)
-                putExtra(AlarmClock.EXTRA_MINUTES, finalMin)
-                putExtra(AlarmClock.EXTRA_MESSAGE, "Dost.ai Alarm")
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val relAlarmM = Regex("\\b(?:set|put|keep|add|create|schedule|wake\\s+me(?:\\s+up)?)?\\s*(?:an?\\s+)?(?:alarm|wake\\s+me(?:\\s+up)?)\\s+(?:in|after)\\s+(?:(\\d+)\\s*(?:hour|hours|hr|hrs)\\s*(?:and\\s*)?)?(\\d+)\\s*(minute|minutes|min|mins|hour|hours|hr|hrs)\\b").find(q)
+        val absAlarmA = Regex("\\b(?:set|put|keep|add|create|schedule)?\\s*(?:an?\\s+)?(?:alarm|wake\\s+me(?:\\s+up)?)\\s+(?:for|at|on|of|to|by)?\\s*(\\d{1,2})(?:[:.]|\\s+)?(\\d{2})?\\s*(?:o'?clock)?\\s*(am|pm|morning|afternoon|evening|night)?\\b").find(q)
+        val absAlarmB = Regex("\\b(\\d{1,2})(?:[:.]|\\s+)?(\\d{2})?\\s*(?:o'?clock)?\\s*(am|pm|morning|afternoon|evening|night)?\\s+alarm\\b").find(q)
+
+        var targetHr = -1
+        var targetMin = -1
+        if (relAlarmM != null) {
+            val h1 = relAlarmM.groupValues[1].toIntOrNull() ?: 0
+            val n2 = relAlarmM.groupValues[2].toIntOrNull() ?: 0
+            val u2 = relAlarmM.groupValues[3].lowercase()
+            val addMins = if (u2.startsWith("h")) (h1 + n2) * 60 else h1 * 60 + n2
+            val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, addMins.coerceAtLeast(1)) }
+            targetHr = cal.get(Calendar.HOUR_OF_DAY)
+            targetMin = cal.get(Calendar.MINUTE)
+        } else if (absAlarmA != null || absAlarmB != null) {
+            val m = absAlarmA ?: absAlarmB!!
+            var hr = m.groupValues[1].toIntOrNull() ?: 7
+            val minStr = m.groupValues[2]
+            val min = if (minStr.isNotEmpty()) minStr.toIntOrNull() ?: 0 else 0
+            val period = m.groupValues[3].lowercase()
+            val isPm = period == "pm" || period == "afternoon" || period == "evening" || period == "night"
+            val isAm = period == "am" || period == "morning"
+            if (isPm && hr in 1..11) hr += 12
+            else if (isAm && hr == 12) hr = 0
+            else if (!isPm && !isAm && hr in 1..12) {
+                val now = Calendar.getInstance()
+                val nowMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+                val amCand = (if (hr == 12) 0 else hr) * 60 + min
+                val pmCand = (if (hr == 12) 12 else hr + 12) * 60 + min
+                hr = if (amCand > nowMins) (if (hr == 12) 0 else hr)
+                else if (pmCand > nowMins) (if (hr == 12) 12 else hr + 12)
+                else (if (hr == 12) 0 else hr)
             }
+            targetHr = hr.coerceIn(0, 23)
+            targetMin = min.coerceIn(0, 59)
+        }
+
+        if (targetHr >= 0) {
+            val labelM = Regex("\\b(?:for|called|labeled|label)\\s+([a-zA-Z][a-zA-Z0-9 ]{1,28})$").find(norm.replace(Regex("(am|pm)$", RegexOption.IGNORE_CASE), "").trim())
+            val msgLabel = labelM?.groupValues?.get(1)?.trim()?.takeIf { !it.matches(Regex("\\d+.*")) } ?: "Dost.ai Alarm"
             Handler(Looper.getMainLooper()).post {
-                try {
-                    context.startActivity(i)
-                } catch (_: Exception) {
-                    context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val skipIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, targetHr)
+                    putExtra(AlarmClock.EXTRA_MINUTES, targetMin)
+                    putExtra(AlarmClock.EXTRA_MESSAGE, msgLabel)
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                }
+                if (!launchClockIntent(skipIntent)) {
+                    val uiIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                        putExtra(AlarmClock.EXTRA_HOUR, targetHr)
+                        putExtra(AlarmClock.EXTRA_MINUTES, targetMin)
+                        putExtra(AlarmClock.EXTRA_MESSAGE, msgLabel)
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                    }
+                    if (!launchClockIntent(uiIntent)) {
+                        if (!launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))) {
+                            val pm = context.packageManager
+                            val clockPkg = listOf(
+                                "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+                                "com.oneplus.deskclock", "com.coloros.alarmclock",
+                                "com.oplus.alarmclock", "com.miui.clock", "com.android.deskclock"
+                            ).firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
+                            if (clockPkg != null) launchClockIntent(clockPkg)
+                        }
+                    }
                 }
             }
-            return RouteOutcome(true, true, "Opening Clock to set alarm for %02d:%02d.".format(finalHr, finalMin), speakReply = true)
+            return RouteOutcome(true, true, "Setting alarm for %02d:%02d (%s).".format(targetHr, targetMin, msgLabel), speakReply = true)
         }
 
         // 8. All System Settings Panels & Shortcuts

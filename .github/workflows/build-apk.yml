@@ -58,7 +58,7 @@ jobs:
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "v1.13: targetSdk 36 (Android 16) + R8 deobfuscation mapping for Google Play Internal Testing + Payment-Safe Mode"
+            "changelog": "v1.14: Fixed Alarm & Timer setting on Android 14–16 + natural voice phrasings + Google Play In-App Auto-Update"
           }
           EOF
           cat version.json

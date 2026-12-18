@@ -57,7 +57,7 @@
                     android:paddingTop="5dp"
                     android:paddingRight="12dp"
                     android:paddingBottom="5dp"
-                    android:text="DOST.AI v1.13"
+                    android:text="DOST.AI v1.14"
                     android:textColor="#34D399"
                     android:textSize="11sp"
                     android:textStyle="bold" />

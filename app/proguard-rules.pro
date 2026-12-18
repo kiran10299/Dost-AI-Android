@@ -1,4 +1,6 @@
 -keep class com.kiran.dostai.** { *; }
 -keep class org.json.** { *; }
+-keep class com.google.android.play.core.** { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -dontwarn org.json.**
+-dontwarn com.google.android.play.core.**

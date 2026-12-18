@@ -37,6 +37,31 @@ object UpdateManager {
     private const val NOTIF_ID = 2042
     private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
 
+    fun isInstalledFromPlayStore(ctx: Context): Boolean {
+        return try {
+            val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.packageManager.getInstallerPackageName(ctx.packageName)
+            }
+            installer == "com.android.vending"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openPlayStoreListing(activity: Activity) {
+        val pkg = activity.packageName
+        try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {}
+        }
+    }
+
     fun getInstalledVersionCode(ctx: Context): Long {
         return try {
             val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -68,7 +93,7 @@ object UpdateManager {
                 instanceFollowRedirects = false
                 connectTimeout = 15000
                 readTimeout = 30000
-                setRequestProperty("User-Agent", "DostAI-Android-Updater/1.8")
+                setRequestProperty("User-Agent", "DostAI-Android-Updater/1.14")
                 setRequestProperty("Accept", acceptHeader)
             }
             val code = conn.responseCode
@@ -170,6 +195,12 @@ object UpdateManager {
 
                 if (remoteCode <= localCode) {
                     onStatus("up_to_date", info, 0, null, null)
+                    return@Thread
+                }
+
+                if (isInstalledFromPlayStore(ctx)) {
+                    postUpdateNotification(ctx, "🚀 Dost.ai v$remoteName on Google Play", "$changelog — Tap to update via Play Store!")
+                    onStatus("play_update", info, 100, null, null)
                     return@Thread
                 }
 

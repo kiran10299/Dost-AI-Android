@@ -15,10 +15,16 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -41,6 +47,11 @@ class MainActivity : AppCompatActivity() {
     private var readyApkFile: File? = null
     private var pendingInstallFile: File? = null
     private var autoPromptedInstallThisSession = false
+    private var playUpdateAvailable = false
+    private var playUpdateManager: AppUpdateManager? = null
+    private val playUpdateLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { _ ->
+        checkPlayInAppUpdate()
+    }
 
     companion object {
         private const val PERM_ACTION_START_WAKE = 1
@@ -212,6 +223,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnInstallUpdate.setOnClickListener {
+            if (playUpdateAvailable || UpdateManager.isInstalledFromPlayStore(this)) {
+                launchPlayInAppOrStore()
+                return@setOnClickListener
+            }
             val file = readyApkFile ?: return@setOnClickListener
             triggerInstallFlow(file)
         }
@@ -224,8 +239,9 @@ class MainActivity : AppCompatActivity() {
         // Auto-sync memories silently on open when passphrase is configured
         FleetAndAiClient.syncMemoryVaultAsync(this, prefs)
 
-        // Automatically check & download newer GitHub Releases APK on open
+        // Automatically check & download newer GitHub Releases APK or Google Play In-App Update
         if (prefs.autoUpdateEnabled) {
+            checkPlayInAppUpdate()
             runUpdateCheck(manual = false)
         }
     }
@@ -233,6 +249,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        if (UpdateManager.isInstalledFromPlayStore(this)) {
+            checkPlayInAppUpdate(resumeOnly = true)
+        }
         val pending = pendingInstallFile
         if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = null
@@ -287,10 +306,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     "ready" -> {
                         readyApkFile = apkFile
+                        playUpdateAvailable = false
                         layoutUpdateBanner.visibility = View.VISIBLE
                         tvUpdateTitle.text = "✅ Update v${info?.versionName ?: "Latest"} Downloaded & Ready"
                         tvUpdateBody.text = info?.changelog ?: "Tap Install Update Now to upgrade cleanly."
                         pbUpdateDownload.visibility = View.GONE
+                        btnInstallUpdate.text = "⬇ Install Update Now"
                         btnInstallUpdate.visibility = View.VISIBLE
                         btnBrowserDownload.visibility = View.VISIBLE
                         if (!autoPromptedInstallThisSession && apkFile != null &&
@@ -299,6 +320,17 @@ class MainActivity : AppCompatActivity() {
                             autoPromptedInstallThisSession = true
                             triggerInstallFlow(apkFile)
                         }
+                    }
+                    "play_update" -> {
+                        playUpdateAvailable = true
+                        layoutUpdateBanner.visibility = View.VISIBLE
+                        tvUpdateTitle.text = "🚀 Dost.ai v${info?.versionName ?: "Latest"} Available on Play Store"
+                        tvUpdateBody.text = info?.changelog ?: "Tap below to update seamlessly through Google Play."
+                        pbUpdateDownload.visibility = View.GONE
+                        btnInstallUpdate.text = "▶ Update on Google Play"
+                        btnInstallUpdate.visibility = View.VISIBLE
+                        btnBrowserDownload.visibility = View.GONE
+                        launchPlayInAppOrStore(autoSilent = true)
                     }
                     "error" -> {
                         if (manual) {
@@ -320,6 +352,53 @@ class MainActivity : AppCompatActivity() {
         if (!launched) {
             pendingInstallFile = file
             Toast.makeText(this, "Toggle 'Allow from this source' ON once so Dost.ai can auto-install updates!", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun checkPlayInAppUpdate(resumeOnly: Boolean = false) {
+        if (!UpdateManager.isInstalledFromPlayStore(this)) return
+        try {
+            val mgr = playUpdateManager ?: AppUpdateManagerFactory.create(this).also { playUpdateManager = it }
+            mgr.appUpdateInfo.addOnSuccessListener { info ->
+                val avail = info.updateAvailability()
+                if (avail == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ||
+                    (!resumeOnly && avail == UpdateAvailability.UPDATE_AVAILABLE && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE))
+                ) {
+                    playUpdateAvailable = true
+                    runCatching {
+                        mgr.startUpdateFlowForResult(
+                            info,
+                            playUpdateLauncher,
+                            AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun launchPlayInAppOrStore(autoSilent: Boolean = false) {
+        try {
+            val mgr = playUpdateManager ?: AppUpdateManagerFactory.create(this).also { playUpdateManager = it }
+            mgr.appUpdateInfo.addOnSuccessListener { info ->
+                if (info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE &&
+                    info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)
+                ) {
+                    runCatching {
+                        mgr.startUpdateFlowForResult(
+                            info,
+                            playUpdateLauncher,
+                            AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()
+                        )
+                    }
+                } else if (!autoSilent) {
+                    UpdateManager.openPlayStoreListing(this)
+                }
+            }.addOnFailureListener {
+                if (!autoSilent) UpdateManager.openPlayStoreListing(this)
+            }
+        } catch (_: Exception) {
+            if (!autoSilent) UpdateManager.openPlayStoreListing(this)
         }
     }
 

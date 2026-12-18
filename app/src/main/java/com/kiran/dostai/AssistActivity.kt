@@ -381,7 +381,7 @@ class AssistActivity : AppCompatActivity() {
         tvReply.text = "You: $cmd\n⏳ Processing..."
 
         thread(start = true) {
-            val route = AppCommandRouter.executeCommandSync(applicationContext, cmd, prefs)
+            val route = AppCommandRouter.executeCommandSync(this@AssistActivity, cmd, prefs)
             if (route.handled) {
                 mainHandler.post {
                     tvHeader.text = "✅ DONE"
@@ -391,7 +391,7 @@ class AssistActivity : AppCompatActivity() {
                         tts?.speak(route.message.take(300), TextToSpeech.QUEUE_FLUSH, null, "dost_tool")
                     }
                     if (route.launchedLocally) {
-                        mainHandler.postDelayed({ finish() }, 900L)
+                        mainHandler.postDelayed({ finish() }, 1300L)
                     }
                 }
                 return@thread
