@@ -53,15 +53,18 @@ jobs:
         run: |
           VCODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n1)
           VNAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
+          CHANGELOG="v${VNAME}: Fixed Alarm & Timer setting on Android 14-16 + natural voice phrasings + Google Play In-App Auto-Update"
           cat <<EOF > version.json
           {
             "versionCode": ${VCODE},
             "versionName": "${VNAME}",
             "apkUrl": "https://github.com/kiran10299/Dost-AI-Android/releases/download/latest/DostAI-Assistant.apk",
-            "changelog": "v1.14: Fixed Alarm & Timer setting on Android 14–16 + natural voice phrasings + Google Play In-App Auto-Update"
+            "changelog": "${CHANGELOG}"
           }
           EOF
           cat version.json
+          mkdir -p release-notes/en-US
+          echo "${CHANGELOG}" | cut -c1-480 > release-notes/en-US/default.txt
 
       - name: Upload APK & AAB Workflow Artifacts
         uses: actions/upload-artifact@v4
@@ -80,3 +83,32 @@ jobs:
             DostAI-Assistant.apk
             DostAI-Assistant.aab
             version.json
+
+      - name: Check Play Console CI Secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > play-sa.json
+            echo "HAS_PLAY_SA=true" >> "$GITHUB_ENV"
+            echo "Play Console Service Account secret detected — deploying to Internal Testing track."
+          else
+            echo "HAS_PLAY_SA=false" >> "$GITHUB_ENV"
+            echo "PLAY_SERVICE_ACCOUNT_JSON secret not set yet; skipping automatic Play Console upload."
+          fi
+
+      - name: Publish to Google Play Internal Testing
+        if: env.HAS_PLAY_SA == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: play-sa.json
+          packageName: com.kiran.dostai
+          releaseFiles: DostAI-Assistant.aab
+          track: internal
+          status: completed
+          whatsNewDirectory: release-notes
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+
+      - name: Clean Up Sensitive Build Files
+        if: always()
+        run: rm -f play-sa.json app/dost-release.p12
