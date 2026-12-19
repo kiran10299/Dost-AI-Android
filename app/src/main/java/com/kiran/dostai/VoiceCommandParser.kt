@@ -100,7 +100,7 @@ object VoiceCommandParser {
 
     fun parseTimer(raw: String): ParsedTimer? {
         val q = normalizeSpokenTime(raw).lowercase()
-        val m = Regex("(?:(?:set|start)\\s+(?:a\\s+)?(?:timer|countdown)\\s+(?:for|of)?\\s*(\\d+)\\s*(second|seconds|sec|secs|s|minute|minutes|min|mins|m|hour|hours|hr|hrs|h)|\\b(\\d+)\\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)\\s+(?:timer|countdown)\\b)").find(q)
+        val m = Regex("(?:(?:(?:set|start)\\s+)?(?:a\\s+)?(?:timer|countdown)\\s+(?:(?:for|of)\\s+)?(\\d+)\\s*(second|seconds|sec|secs|s|minute|minutes|min|mins|m|hour|hours|hr|hrs|h)|\\b(\\d+)\\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)\\s+(?:timer|countdown)\\b)").find(q)
             ?: return null
         val num = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: return null
         val unit = (m.groupValues[2].ifEmpty { m.groupValues[4] }).lowercase()
