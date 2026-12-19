@@ -253,11 +253,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
-        if (UpdateManager.isInstalledFromPlayStore(this)) {
+        if (!BuildConfig.ALLOW_SIDELOAD_OTA || UpdateManager.isInstalledFromPlayStore(this)) {
             checkPlayInAppUpdate(resumeOnly = true)
         }
         val pending = pendingInstallFile
-        if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+        if (BuildConfig.ALLOW_SIDELOAD_OTA && pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = null
             UpdateManager.installDownloadedApk(this, pending)
         }
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity() {
                         btnInstallUpdate.text = "⬇ Install Update Now"
                         btnInstallUpdate.visibility = View.VISIBLE
                         btnBrowserDownload.visibility = View.VISIBLE
-                        if (!autoPromptedInstallThisSession && apkFile != null &&
+                        if (BuildConfig.ALLOW_SIDELOAD_OTA && !autoPromptedInstallThisSession && apkFile != null &&
                             (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
                         ) {
                             autoPromptedInstallThisSession = true

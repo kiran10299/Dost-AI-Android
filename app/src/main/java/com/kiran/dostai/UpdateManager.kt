@@ -198,7 +198,7 @@ object UpdateManager {
                     return@Thread
                 }
 
-                if (isInstalledFromPlayStore(ctx)) {
+                if (!BuildConfig.ALLOW_SIDELOAD_OTA || isInstalledFromPlayStore(ctx)) {
                     postUpdateNotification(ctx, "🚀 Dost.ai v$remoteName on Google Play", "$changelog — Tap to update via Play Store!")
                     onStatus("play_update", info, 100, null, null)
                     return@Thread
@@ -271,6 +271,10 @@ object UpdateManager {
     }
 
     fun installDownloadedApk(activity: Activity, apkFile: File): Boolean {
+        if (!BuildConfig.ALLOW_SIDELOAD_OTA) {
+            openPlayStoreListing(activity)
+            return false
+        }
         if (!apkFile.exists() || apkFile.length() < 1_000_000L) return false
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {

@@ -38,16 +38,16 @@ jobs:
           echo "RELEASE_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/dost-release.p12" >> $GITHUB_ENV
 
       - name: Run Automated Kotlin Unit Tests (VoiceCommandParser)
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle testPlayDebugUnitTest --no-daemon
 
-      - name: Build Signed Release APK & Play App Bundle (.aab)
+      - name: Build Play-Clean AAB & Sideload Release APK
         env:
           RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
           RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
         run: |
-          gradle assembleRelease bundleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk DostAI-Assistant.apk
-          cp app/build/outputs/bundle/release/app-release.aab DostAI-Assistant.aab
+          gradle assembleSideloadRelease bundlePlayRelease --no-daemon
+          cp app/build/outputs/apk/sideload/release/app-sideload-release.apk DostAI-Assistant.apk
+          cp app/build/outputs/bundle/play/release/app-play-release.aab DostAI-Assistant.aab
           ls -lh DostAI-Assistant.apk DostAI-Assistant.aab
           keytool -printcert -jarfile DostAI-Assistant.apk | head -n 15
           rm -f app/dost-release.p12
@@ -56,7 +56,7 @@ jobs:
         run: |
           VCODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n1)
           VNAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
-          CHANGELOG="v${VNAME}: Vision Inspection Log + PDF export, recurring alarms/dismiss/snooze, Calendar drafts & CI unit tests"
+          CHANGELOG="v${VNAME}: Play-clean build flavor (REQUEST_INSTALL_PACKAGES removed from Play AAB; retained in sideload OTA APK), Play In-App Updates & CI unit tests"
           cat <<EOF > version.json
           {
             "versionCode": ${VCODE},
@@ -110,7 +110,7 @@ jobs:
           track: internal
           status: completed
           whatsNewDirectory: release-notes
-          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          mappingFile: app/build/outputs/mapping/playRelease/mapping.txt
 
       - name: Clean Up Sensitive Build Files
         if: always()

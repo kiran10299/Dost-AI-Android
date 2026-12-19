@@ -11,8 +11,24 @@ android {
         applicationId = "com.kiran.dostai"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.15"
+        versionCode = 16
+        versionName = "1.16"
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "dist"
+    productFlavors {
+        create("play") {
+            dimension = "dist"
+            buildConfigField("boolean", "ALLOW_SIDELOAD_OTA", "false")
+        }
+        create("sideload") {
+            dimension = "dist"
+            buildConfigField("boolean", "ALLOW_SIDELOAD_OTA", "true")
+        }
     }
 
     signingConfigs {
