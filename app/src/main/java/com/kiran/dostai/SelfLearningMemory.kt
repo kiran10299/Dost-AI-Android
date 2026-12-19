@@ -10,6 +10,7 @@ object SelfLearningMemory {
     private const val KEY_MEMORIES = "memories_json"
     private const val KEY_SHORTCUTS = "shortcuts_json"
     private const val KEY_USAGE = "usage_json"
+    private const val KEY_VISION_LOGS = "vision_logs_json"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
 
@@ -199,6 +200,56 @@ object SelfLearningMemory {
         val obj = try { JSONObject(sp.getString(KEY_USAGE, "{}")) } catch (_: Exception) { JSONObject() }
         obj.put(key, obj.optInt(key, 0) + 1)
         sp.edit().putString(KEY_USAGE, obj.toString()).apply()
+    }
+
+    fun saveVisionLog(ctx: Context, name: String, prompt: String, reply: String, thumbDataUrl: String) {
+        val sp = prefs(ctx)
+        val arr = getVisionLogsJson(ctx)
+        val entry = JSONObject()
+            .put("id", "vl-${System.currentTimeMillis()}")
+            .put("name", name.ifBlank { "android-cam.jpg" }.take(64))
+            .put("prompt", prompt.trim().take(240))
+            .put("reply", reply.trim().take(900))
+            .put("thumbDataUrl", thumbDataUrl.take(45000))
+            .put("source", "Android")
+            .put("ts", System.currentTimeMillis())
+        val next = JSONArray().put(entry)
+        for (i in 0 until minOf(arr.length(), 19)) {
+            arr.optJSONObject(i)?.let { next.put(it) }
+        }
+        sp.edit().putString(KEY_VISION_LOGS, next.toString()).apply()
+    }
+
+    fun getVisionLogsJson(ctx: Context): JSONArray {
+        return try { JSONArray(prefs(ctx).getString(KEY_VISION_LOGS, "[]")) } catch (_: Exception) { JSONArray() }
+    }
+
+    fun getVisionLogCount(ctx: Context): Int = getVisionLogsJson(ctx).length()
+
+    fun clearVisionLogs(ctx: Context) {
+        prefs(ctx).edit().putString(KEY_VISION_LOGS, "[]").apply()
+    }
+
+    fun mergeVisionLogsFromCloud(ctx: Context, remoteLogs: JSONArray?): Int {
+        if (remoteLogs == null) return getVisionLogCount(ctx)
+        val byId = linkedMapOf<String, JSONObject>()
+        fun absorb(arr: JSONArray) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id", "").ifBlank { "vl-${o.optLong("ts", System.currentTimeMillis())}" }
+                val prev = byId[id]
+                if (prev == null || o.optLong("ts", 0L) >= prev.optLong("ts", 0L)) {
+                    byId[id] = o
+                }
+            }
+        }
+        absorb(getVisionLogsJson(ctx))
+        absorb(remoteLogs)
+        val sorted = byId.values.sortedByDescending { it.optLong("ts", 0L) }.take(20)
+        val out = JSONArray()
+        sorted.forEach { out.put(it) }
+        prefs(ctx).edit().putString(KEY_VISION_LOGS, out.toString()).apply()
+        return out.length()
     }
 
     fun getTopQuickChips(ctx: Context): List<Pair<String, String>> {

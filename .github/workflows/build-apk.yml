@@ -37,6 +37,9 @@ jobs:
           echo "RELEASE_KEY_ALIAS=${DETECTED_ALIAS:-$RELEASE_KEY_ALIAS_FALLBACK}" >> $GITHUB_ENV
           echo "RELEASE_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/dost-release.p12" >> $GITHUB_ENV
 
+      - name: Run Automated Kotlin Unit Tests (VoiceCommandParser)
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build Signed Release APK & Play App Bundle (.aab)
         env:
           RELEASE_KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
@@ -53,7 +56,7 @@ jobs:
         run: |
           VCODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n1)
           VNAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n1)
-          CHANGELOG="v${VNAME}: Fixed Alarm & Timer setting on Android 14-16 + natural voice phrasings + Google Play In-App Auto-Update"
+          CHANGELOG="v${VNAME}: Vision Inspection Log + PDF export, recurring alarms/dismiss/snooze, Calendar drafts & CI unit tests"
           cat <<EOF > version.json
           {
             "versionCode": ${VCODE},

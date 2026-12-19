@@ -222,6 +222,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Cleared $removed memory item(s).", Toast.LENGTH_SHORT).show()
         }
 
+        findViewById<Button>(R.id.btnVisionLogPdf).setOnClickListener {
+            showVisionLogDialog()
+        }
+
         btnInstallUpdate.setOnClickListener {
             if (playUpdateAvailable || UpdateManager.isInstalledFromPlayStore(this)) {
                 launchPlayInAppOrStore()
@@ -454,12 +458,15 @@ class MainActivity : AppCompatActivity() {
         val volOk = VolumeKeyAccessibilityService.isServiceConnected
         val active = WakeWordService.isRunning || prefs.wakeEnabled
         val memCnt = SelfLearningMemory.getMemoryCount(this)
-        val otaPermOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+        val vCnt = SelfLearningMemory.getVisionLogCount(this)
+        val isPlay = UpdateManager.isInstalledFromPlayStore(this)
+        val otaLabel = if (isPlay) "Play Store Verified ✅" else "Sideload (use Play link to skip blocker)"
         tvWakeStatus.text = buildString {
             append(if (volOk) "✅ Vol-Up Trigger: ACTIVE  " else "⚠️ Vol-Up Trigger: Tap #1  ")
             append(if (active) "· 🎙️ Listener: ACTIVE\n" else "· 🎙️ Listener: STANDBY\n")
             append("Overlay: ${if (overlayOk) "OK" else "#3"} · Bright: ${if (writeOk) "OK" else "#5"} · Contacts: ${if (contactsOk) "OK" else "#6"} · Batt: ${if (battOk) "OK" else "#4"}\n")
-            append("🧠 Memories: $memCnt · Auto-OTA: ${if (otaPermOk) "READY ✅" else "Grant on first update"}")
+            append("🧠 Memories: $memCnt · 📷 Vision Logs: $vCnt\n")
+            append("Updates: $otaLabel")
         }
         btnToggleWake.text = if (active) "⏹ Stop Background Listener" else "▶ Start Call-Safe \"Hey Dost\" Listener"
         tvTopicInfo.text = if (prefs.passphrase.isNotBlank()) {
@@ -468,5 +475,76 @@ class MainActivity : AppCompatActivity() {
             "Enter your DOST_SYNC_PIN passphrase above to sync ${prefs.email} with PC & Web."
         }
         tvMemoryVaultList.text = SelfLearningMemory.getSummaryList(this)
+    }
+
+    private fun escHtml(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
+    private fun showVisionLogDialog() {
+        val arr = SelfLearningMemory.getVisionLogsJson(this)
+        if (arr.length() == 0) {
+            Toast.makeText(this, "No camera inspections saved yet. Snap a photo in Vision Camera first!", Toast.LENGTH_LONG).show()
+            return
+        }
+        val sb = StringBuilder()
+        val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val ts = sdf.format(java.util.Date(o.optLong("ts", System.currentTimeMillis())))
+            sb.append("${i + 1}. [${o.optString("source", "App")} · $ts]\n")
+            sb.append("Q: ${o.optString("prompt", "")}\n")
+            sb.append("AI: ${o.optString("reply", "").take(260)}\n\n")
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("📷 Vision Inspection Log (${arr.length()})")
+            .setMessage(sb.toString().trim())
+            .setPositiveButton("Export PDF") { _, _ -> exportVisionLogsPdf(arr) }
+            .setNeutralButton("Clear") { _, _ ->
+                SelfLearningMemory.clearVisionLogs(this)
+                refreshStatus()
+                Toast.makeText(this, "Cleared local Vision Log.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun exportVisionLogsPdf(arr: org.json.JSONArray) {
+        try {
+            val sdf = java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault())
+            val cards = StringBuilder()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ts = sdf.format(java.util.Date(o.optLong("ts", System.currentTimeMillis())))
+                val thumb = o.optString("thumbDataUrl", "")
+                val imgTag = if (thumb.startsWith("data:image/")) {
+                    "<img src=\"$thumb\" style=\"width:120px;height:auto;border-radius:6px;border:1px solid #cbd5e1;margin-right:12px;\"/>"
+                } else ""
+                cards.append(
+                    "<div style=\"display:flex;border:1px solid #cbd5e1;border-radius:10px;padding:12px;margin:10px 0;page-break-inside:avoid;\">" +
+                        imgTag +
+                        "<div style=\"flex:1;\"><div style=\"font-size:11px;color:#0284c7;font-weight:700;\">${escHtml(o.optString("source", "Android"))} · ${escHtml(ts)} · ${escHtml(o.optString("name", "frame.jpg"))}</div>" +
+                        "<div style=\"font-weight:700;margin:4px 0;\">${escHtml(o.optString("prompt", ""))}</div>" +
+                        "<div style=\"font-size:12px;color:#334155;white-space:pre-wrap;\">${escHtml(o.optString("reply", ""))}</div></div></div>"
+                )
+            }
+            val html = "<html><body style=\"font-family:sans-serif;padding:24px;color:#0f172a;\">" +
+                "<h1 style=\"margin:0;\">Dost.ai Vision Inspection Report</h1>" +
+                "<p style=\"color:#475569;font-size:12px;margin:4px 0 14px;\">Synced Cloud Vision Log · ${arr.length()} record(s)</p>" +
+                cards.toString() + "</body></html>"
+            val wv = android.webkit.WebView(this)
+            wv.webViewClient = object : android.webkit.WebViewClient() {
+                override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                    val pm = getSystemService(android.print.PrintManager::class.java)
+                    val adapter = view.createPrintDocumentAdapter("DostAI_Vision_Report")
+                    pm?.print("DostAI_Vision_Report", adapter, android.print.PrintAttributes.Builder().build())
+                }
+            }
+            wv.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+        } catch (e: Exception) {
+            Toast.makeText(this, "PDF export failed: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 }

@@ -52,7 +52,7 @@ object FleetAndAiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                setRequestProperty("User-Agent", "DostAI-Android/1.14")
+                setRequestProperty("User-Agent", "DostAI-Android/1.15")
             }
             val code = conn.responseCode
             val txt = if (code in 200..299) {
@@ -303,7 +303,7 @@ object FleetAndAiClient {
                 connectTimeout = 15000
                 readTimeout = 25000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "DostAI-Android/1.14")
+                setRequestProperty("User-Agent", "DostAI-Android/1.15")
                 extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -613,7 +613,7 @@ object FleetAndAiClient {
                 connectTimeout = 9000
                 readTimeout = 9000
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("User-Agent", "DostAI-Android/1.14")
+                setRequestProperty("User-Agent", "DostAI-Android/1.15")
             }
             val payload = JSONObject().apply {
                 put("sync_action", "merge")
@@ -621,6 +621,7 @@ object FleetAndAiClient {
                 put("pin", pass)
                 put("memories", SelfLearningMemory.exportMemoriesJson(context))
                 put("shortcuts", SelfLearningMemory.exportShortcutsJson(context))
+                put("vision_logs", SelfLearningMemory.getVisionLogsJson(context))
             }
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
             val code = conn.responseCode
@@ -634,8 +635,9 @@ object FleetAndAiClient {
                     res.optJSONArray("memories"),
                     res.optJSONObject("shortcuts")
                 )
+                val vCnt = SelfLearningMemory.mergeVisionLogsFromCloud(context, res.optJSONArray("vision_logs"))
                 val storage = if (res.optString("storage") == "cloudflare_kv") "Cloudflare KV" else "Edge Cache"
-                "Synced $mCnt memories & $sCnt shortcuts with PC & Web ($storage)."
+                "Synced $mCnt memories, $sCnt shortcuts & $vCnt vision logs ($storage)."
             } else {
                 res.optString("error", "Cloud sync returned HTTP $code")
             }

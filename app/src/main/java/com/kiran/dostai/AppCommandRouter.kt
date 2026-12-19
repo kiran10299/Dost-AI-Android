@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -345,7 +346,7 @@ object AppCommandRouter {
         }
 
         // 0B. Payment-Safe Mode & UPI App Safe-Launch (disables Accessibility/WakeWord before UPI/banking)
-        if (Regex("\\b(?:payment\\s*(?:safe|mode)|banking\\s*mode|pause\\s+accessibility|unblock\\s+(?:gpay|phonepe|paytm|upi|payment))\\b").containsMatchIn(q)) {
+        if (VoiceCommandParser.isPaymentSafeTrigger(norm)) {
             VolumeKeyAccessibilityService.disableSelfSafe()
             prefs.wakeEnabled = false
             try {
@@ -359,15 +360,8 @@ object AppCommandRouter {
             )
         }
 
-        val payApp = when {
-            Regex("\\b(?:gpay|google\\s*pay)\\b").containsMatchIn(q) -> "Google Pay" to listOf("com.google.android.apps.nbu.paisa.user")
-            Regex("\\bphone\\s*pe\\b").containsMatchIn(q) -> "PhonePe" to listOf("com.phonepe.app")
-            Regex("\\bpaytm\\b").containsMatchIn(q) -> "Paytm" to listOf("net.one97.paytm")
-            Regex("\\bbhim\\b").containsMatchIn(q) -> "BHIM" to listOf("in.org.npci.upiapp")
-            Regex("\\bcred\\b").containsMatchIn(q) -> "CRED" to listOf("com.dreamplug.androidapp")
-            else -> null
-        }
-        if (payApp != null && Regex("^(?:open|launch|start|pay|use)\\b|\\b(?:gpay|google\\s*pay|phone\\s*pe|paytm|bhim|cred)$").containsMatchIn(q)) {
+        val payApp = VoiceCommandParser.matchPaymentApp(norm)
+        if (payApp != null) {
             VolumeKeyAccessibilityService.disableSelfSafe()
             prefs.wakeEnabled = false
             try {
@@ -547,7 +541,7 @@ object AppCommandRouter {
             return RouteOutcome(true, false, "Unmuted volume.", speakReply = true)
         }
 
-        // 7. Alarms & Timers ("set alarm at 9 pm", "set an alarm for 9:30 pm", "7 am alarm", "set alarm in 15 mins")
+        // 7. Alarms (Recurring, Relative, Labels, Dismiss/Snooze/Show), Timers & Calendar Events
         fun launchClockIntent(intent: Intent): Boolean {
             return try {
                 if (context !is Activity) {
@@ -560,34 +554,64 @@ object AppCommandRouter {
             }
         }
 
-        if (Regex("\\b(?:show|open|view|list|check)\\s+(?:my\\s+)?alarms?\\b").containsMatchIn(q)) {
-            Handler(Looper.getMainLooper()).post {
-                val ok = launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))
-                if (!ok) {
-                    val pm = context.packageManager
-                    val clockPkg = listOf(
-                        "com.google.android.deskclock", "com.sec.android.app.clockpackage",
-                        "com.oneplus.deskclock", "com.coloros.alarmclock",
-                        "com.oplus.alarmclock", "com.miui.clock", "com.android.deskclock"
-                    ).firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
-                    if (clockPkg != null) launchClockIntent(clockPkg)
-                }
+        fun openClockFallback() {
+            if (!launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))) {
+                val pm = context.packageManager
+                val clockPkg = listOf(
+                    "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+                    "com.oneplus.deskclock", "com.coloros.alarmclock",
+                    "com.oplus.alarmclock", "com.miui.clock", "com.android.deskclock"
+                ).firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
+                if (clockPkg != null) launchClockIntent(clockPkg)
             }
-            return RouteOutcome(true, true, "Opening your alarms.", speakReply = false)
         }
 
-        val timerM = Regex("(?:(?:set|start)\\s+(?:a\\s+)?(?:timer|countdown)\\s+(?:for|of)?\\s*(\\d+)\\s*(second|seconds|sec|secs|s|minute|minutes|min|mins|m|hour|hours|hr|hrs|h)|\\b(\\d+)\\s*(second|seconds|sec|secs|minute|minutes|min|mins|hour|hours|hr|hrs)\\s+(?:timer|countdown)\\b)").find(q)
-        if (timerM != null) {
-            val num = (timerM.groupValues[1].ifEmpty { timerM.groupValues[3] }).toIntOrNull() ?: 60
-            val unit = (timerM.groupValues[2].ifEmpty { timerM.groupValues[4] }).lowercase()
-            val secs = when {
-                unit.startsWith("h") -> num * 3600
-                unit.startsWith("m") -> num * 60
-                else -> num
+        VoiceCommandParser.parseAlarmControl(norm)?.let { ctrl ->
+            Handler(Looper.getMainLooper()).post {
+                val ok = when (ctrl) {
+                    "dismiss" -> launchClockIntent(Intent(AlarmClock.ACTION_DISMISS_ALARM))
+                    "snooze" -> launchClockIntent(Intent(AlarmClock.ACTION_SNOOZE_ALARM))
+                    else -> launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))
+                }
+                if (!ok) openClockFallback()
             }
+            val msg = when (ctrl) {
+                "dismiss" -> "Dismissing alarm in Clock."
+                "snooze" -> "Snoozing alarm in Clock."
+                else -> "Opening your alarms."
+            }
+            return RouteOutcome(true, true, msg, speakReply = ctrl != "show")
+        }
+
+        VoiceCommandParser.parseCalendarEvent(
+            norm,
+            nowYear = Calendar.getInstance().get(Calendar.YEAR),
+            nowMonthZeroBased = Calendar.getInstance().get(Calendar.MONTH),
+            nowDay = Calendar.getInstance().get(Calendar.DAY_OF_MONTH),
+            nowHour24 = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
+            nowMinute = Calendar.getInstance().get(Calendar.MINUTE)
+        )?.let { ev ->
+            val startCal = Calendar.getInstance().apply {
+                set(ev.year, ev.monthZeroBased, ev.dayOfMonth, ev.hour24, ev.minute, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val endMillis = startCal.timeInMillis + ev.durationMinutes * 60_000L
+            val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                data = CalendarContract.Events.CONTENT_URI
+                putExtra(CalendarContract.Events.TITLE, ev.title)
+                putExtra(CalendarContract.Events.DESCRIPTION, "Created by Dost.ai Voice Assistant")
+                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startCal.timeInMillis)
+                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+            }
+            Handler(Looper.getMainLooper()).post { launchClockIntent(calIntent) }
+            val dateStr = SimpleDateFormat("EEE, dd MMM · HH:mm", Locale.getDefault()).format(startCal.time)
+            return RouteOutcome(true, true, "Opening Calendar draft: \"${ev.title}\" on $dateStr (${ev.durationMinutes} min).", speakReply = true)
+        }
+
+        VoiceCommandParser.parseTimer(norm)?.let { timer ->
             Handler(Looper.getMainLooper()).post {
                 val iSkip = Intent(AlarmClock.ACTION_SET_TIMER).apply {
-                    putExtra(AlarmClock.EXTRA_LENGTH, secs)
+                    putExtra(AlarmClock.EXTRA_LENGTH, timer.seconds)
                     putExtra(AlarmClock.EXTRA_MESSAGE, "Dost.ai Timer")
                     putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 }
@@ -596,77 +620,35 @@ object AppCommandRouter {
                     launchClockIntent(iSkip)
                 }
             }
-            return RouteOutcome(true, true, "Setting timer for $num $unit.", speakReply = true)
+            return RouteOutcome(true, true, "Setting timer for ${timer.displayText}.", speakReply = true)
         }
 
-        val relAlarmM = Regex("\\b(?:set|put|keep|add|create|schedule|wake\\s+me(?:\\s+up)?)?\\s*(?:an?\\s+)?(?:alarm|wake\\s+me(?:\\s+up)?)\\s+(?:in|after)\\s+(?:(\\d+)\\s*(?:hour|hours|hr|hrs)\\s*(?:and\\s*)?)?(\\d+)\\s*(minute|minutes|min|mins|hour|hours|hr|hrs)\\b").find(q)
-        val absAlarmA = Regex("\\b(?:set|put|keep|add|create|schedule)?\\s*(?:an?\\s+)?(?:alarm|wake\\s+me(?:\\s+up)?)\\s+(?:for|at|on|of|to|by)?\\s*(\\d{1,2})(?:[:.]|\\s+)?(\\d{2})?\\s*(?:o'?clock)?\\s*(am|pm|morning|afternoon|evening|night)?\\b").find(q)
-        val absAlarmB = Regex("\\b(\\d{1,2})(?:[:.]|\\s+)?(\\d{2})?\\s*(?:o'?clock)?\\s*(am|pm|morning|afternoon|evening|night)?\\s+alarm\\b").find(q)
-
-        var targetHr = -1
-        var targetMin = -1
-        if (relAlarmM != null) {
-            val h1 = relAlarmM.groupValues[1].toIntOrNull() ?: 0
-            val n2 = relAlarmM.groupValues[2].toIntOrNull() ?: 0
-            val u2 = relAlarmM.groupValues[3].lowercase()
-            val addMins = if (u2.startsWith("h")) (h1 + n2) * 60 else h1 * 60 + n2
-            val cal = Calendar.getInstance().apply { add(Calendar.MINUTE, addMins.coerceAtLeast(1)) }
-            targetHr = cal.get(Calendar.HOUR_OF_DAY)
-            targetMin = cal.get(Calendar.MINUTE)
-        } else if (absAlarmA != null || absAlarmB != null) {
-            val m = absAlarmA ?: absAlarmB!!
-            var hr = m.groupValues[1].toIntOrNull() ?: 7
-            val minStr = m.groupValues[2]
-            val min = if (minStr.isNotEmpty()) minStr.toIntOrNull() ?: 0 else 0
-            val period = m.groupValues[3].lowercase()
-            val isPm = period == "pm" || period == "afternoon" || period == "evening" || period == "night"
-            val isAm = period == "am" || period == "morning"
-            if (isPm && hr in 1..11) hr += 12
-            else if (isAm && hr == 12) hr = 0
-            else if (!isPm && !isAm && hr in 1..12) {
-                val now = Calendar.getInstance()
-                val nowMins = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-                val amCand = (if (hr == 12) 0 else hr) * 60 + min
-                val pmCand = (if (hr == 12) 12 else hr + 12) * 60 + min
-                hr = if (amCand > nowMins) (if (hr == 12) 0 else hr)
-                else if (pmCand > nowMins) (if (hr == 12) 12 else hr + 12)
-                else (if (hr == 12) 0 else hr)
-            }
-            targetHr = hr.coerceIn(0, 23)
-            targetMin = min.coerceIn(0, 59)
-        }
-
-        if (targetHr >= 0) {
-            val labelM = Regex("\\b(?:for|called|labeled|label)\\s+([a-zA-Z][a-zA-Z0-9 ]{1,28})$").find(norm.replace(Regex("(am|pm)$", RegexOption.IGNORE_CASE), "").trim())
-            val msgLabel = labelM?.groupValues?.get(1)?.trim()?.takeIf { !it.matches(Regex("\\d+.*")) } ?: "Dost.ai Alarm"
+        val nowCal = Calendar.getInstance()
+        VoiceCommandParser.parseAlarm(norm, nowCal.get(Calendar.HOUR_OF_DAY), nowCal.get(Calendar.MINUTE))?.let { alarm ->
             Handler(Looper.getMainLooper()).post {
-                val skipIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                    putExtra(AlarmClock.EXTRA_HOUR, targetHr)
-                    putExtra(AlarmClock.EXTRA_MINUTES, targetMin)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, msgLabel)
-                    putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-                }
-                if (!launchClockIntent(skipIntent)) {
-                    val uiIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                        putExtra(AlarmClock.EXTRA_HOUR, targetHr)
-                        putExtra(AlarmClock.EXTRA_MINUTES, targetMin)
-                        putExtra(AlarmClock.EXTRA_MESSAGE, msgLabel)
-                        putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                fun buildAlarmIntent(skipUi: Boolean) = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                    putExtra(AlarmClock.EXTRA_HOUR, alarm.hour24)
+                    putExtra(AlarmClock.EXTRA_MINUTES, alarm.minute)
+                    putExtra(AlarmClock.EXTRA_MESSAGE, alarm.label)
+                    putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+                    if (alarm.daysOfWeek.isNotEmpty()) {
+                        putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, ArrayList(alarm.daysOfWeek))
                     }
-                    if (!launchClockIntent(uiIntent)) {
-                        if (!launchClockIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))) {
-                            val pm = context.packageManager
-                            val clockPkg = listOf(
-                                "com.google.android.deskclock", "com.sec.android.app.clockpackage",
-                                "com.oneplus.deskclock", "com.coloros.alarmclock",
-                                "com.oplus.alarmclock", "com.miui.clock", "com.android.deskclock"
-                            ).firstNotNullOfOrNull { pkg -> pm.getLaunchIntentForPackage(pkg) }
-                            if (clockPkg != null) launchClockIntent(clockPkg)
-                        }
+                }
+                if (!launchClockIntent(buildAlarmIntent(true))) {
+                    if (!launchClockIntent(buildAlarmIntent(false))) {
+                        openClockFallback()
                     }
                 }
             }
-            return RouteOutcome(true, true, "Setting alarm for %02d:%02d (%s).".format(targetHr, targetMin, msgLabel), speakReply = true)
+            val daysLabel = VoiceCommandParser.formatDaysSummary(alarm.daysOfWeek)
+            val daysSuffix = if (daysLabel.isNotEmpty()) " ($daysLabel)" else ""
+            return RouteOutcome(
+                true,
+                true,
+                "Setting alarm for %02d:%02d%s — %s.".format(alarm.hour24, alarm.minute, daysSuffix, alarm.label),
+                speakReply = true
+            )
         }
 
         // 8. All System Settings Panels & Shortcuts

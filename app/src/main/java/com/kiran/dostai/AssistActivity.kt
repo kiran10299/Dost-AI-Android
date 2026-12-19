@@ -214,6 +214,18 @@ class AssistActivity : AppCompatActivity() {
                 }
 
                 val ans = FleetAndAiClient.askVisionAssistant(applicationContext, question, dataUrl, prefs)
+                // Save compact thumbnail + diagnosis to Vision Log & sync to Cloudflare KV
+                runCatching {
+                    val tScale = minOf(1f, 220f / maxOf(scaled.width, scaled.height))
+                    val tw2 = maxOf(1, (scaled.width * tScale).toInt())
+                    val th2 = maxOf(1, (scaled.height * tScale).toInt())
+                    val thumb = Bitmap.createScaledBitmap(scaled, tw2, th2, true)
+                    val tb = ByteArrayOutputStream()
+                    thumb.compress(Bitmap.CompressFormat.JPEG, 62, tb)
+                    val thumbUrl = "data:image/jpeg;base64," + Base64.encodeToString(tb.toByteArray(), Base64.NO_WRAP)
+                    SelfLearningMemory.saveVisionLog(applicationContext, file.name, question, ans, thumbUrl)
+                    FleetAndAiClient.syncMemoryVaultAsync(applicationContext, prefs)
+                }
                 mainHandler.post {
                     tvHeader.text = "👁️ DOST.AI VISION"
                     voiceOrbView.setStateMode("done")
