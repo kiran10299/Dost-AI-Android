@@ -47,7 +47,7 @@ jobs:
         run: |
           gradle assembleSideloadRelease bundlePlayRelease --no-daemon
           cp app/build/outputs/apk/sideload/release/app-sideload-release.apk DostAI-Assistant.apk
-          cp app/build/outputs/bundle/play/release/app-play-release.aab DostAI-Assistant.aab
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab DostAI-Assistant.aab
           ls -lh DostAI-Assistant.apk DostAI-Assistant.aab
           keytool -printcert -jarfile DostAI-Assistant.apk | head -n 15
           rm -f app/dost-release.p12
